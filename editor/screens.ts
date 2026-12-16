@@ -1,0 +1,773 @@
+// ============================================================
+//  ROBOT:CODE - start, home, robot type, programs, samples,
+//  connect, send, run, drive, save-to-laptop and help screens
+// ============================================================
+
+// ---------------- simple list helpers ----------------
+function drawList(t: Image, items: string[], sel: number, y0: number, step: number, w: number = 148) {
+    for (let i = 0; i < items.length; i++) ui.listItem(t, items[i], 6, y0 + i * step, w, i == sel)
+}
+
+function listKey(k: number, sel: number, n: number): number {
+    if (k == K_UP && sel > 0) { ui.click(); return sel - 1 }
+    if (k == K_DOWN && sel < n - 1) { ui.click(); return sel + 1 }
+    return sel
+}
+
+function printLines(t: Image, lines: string[], x: number, y: number, step: number, max: number, c: number) {
+    for (let i = 0; i < lines.length && i < max; i++) t.print(lines[i], x, y + i * step, c, image.font8)
+}
+
+// =====================================================================
+// Start page: Cytron Education logo + copyright
+class StartScreen extends Screen {
+    t0: number
+    constructor() {
+        super()
+        this.t0 = 0
+    }
+    enter() {
+        this.t0 = control.millis()
+        mleds.show(mleds.R)
+    }
+    update() {
+        if (control.millis() - this.t0 > 6000) ui.go(new HomeScreen())
+    }
+    key(k: number) {
+        if (k == K_A || k == K_B) { ui.select(); ui.go(new HomeScreen()) }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        t.drawTransparentImage(logo.CYTRON_EDU, 80 - (logo.CYTRON_EDU.width >> 1), 6)
+        t.print("ROBOT:CODE", 21, 49, ui.C_DARKBLUE, ui.BIG)
+        t.print("ROBOT:CODE", 20, 48, ui.C_BLUE, ui.BIG)
+        t.fillRect(20, 66, 120, 1, ui.C_ORANGE)
+        ui.center(t, "code robots, no laptop", 69, ui.C_INK)
+        const c = ["Copyright (C) 2026", "Cytron Technologies", "Sdn. Bhd.", "All rights reserved."]
+        for (let i = 0; i < c.length; i++) t.print(c[i], 80 - c[i].length * 3, 81 + i * 7, ui.C_DARKBLUE, image.font5)
+        ui.footer(t, (control.millis() >> 9) & 1 ? "A: start" : "")
+    }
+}
+
+// =====================================================================
+class HomeScreen extends Screen {
+    sel: number
+    constructor() {
+        super()
+        this.sel = 0
+    }
+    enter() { mleds.show(mleds.R) }
+    items(): string[] {
+        return ["Code my robot", "Samples", "Type: " + models.name(), "Pair: " + ui.robotLabel(),
+            "Drive (remote)", "Save to laptop", "Help"]
+    }
+    key(k: number) {
+        this.sel = listKey(k, this.sel, 7)
+        if (k != K_A) return
+        ui.select()
+        if (this.sel == 0) ui.go(new SlotScreen())
+        else if (this.sel == 1) ui.go(new SamplesScreen())
+        else if (this.sel == 2) ui.go(new ModelScreen(this))
+        else if (this.sel == 3) ui.go(new ConnectScreen(this, this))
+        else if (this.sel == 4) ui.go(new DriveScreen(this))
+        else if (this.sel == 5) ui.go(new SaveScreen(this))
+        else ui.go(new HelpScreen(this))
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        t.fillRect(0, 0, 160, 28, ui.C_BLUE)
+        t.fillRect(0, 28, 160, 2, ui.C_ORANGE)
+        t.print("ROBOT:CODE", 21, 4, ui.C_DARKBLUE, ui.BIG)
+        t.print("ROBOT:CODE", 20, 3, 1, ui.BIG)
+        const sub = "code " + models.name() + ", no laptop"
+        t.print(sub, 80 - sub.length * 3, 21, 1, image.font5)
+        ui.robot(t, 128, 46)
+        drawList(t, this.items(), this.sel, 35, 11, 116)
+        ui.footer(t, "A: select")
+    }
+}
+
+// =====================================================================
+// Which robot am I coding?
+class ModelScreen extends Screen {
+    back: Screen
+    sel: number
+    constructor(back: Screen) {
+        super()
+        this.back = back
+        this.sel = models.current
+    }
+    key(k: number) {
+        this.sel = listKey(k, this.sel, robots.COUNT)
+        if (k == K_B) { ui.back(); ui.go(this.back) }
+        else if (k == K_A) {
+            models.set(this.sel)
+            ui.success()
+            ui.go(this.back)
+        }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "Which robot?")
+        drawList(t, models.NAMES, this.sel, 22, 12, 100)
+        for (let i = 0; i < robots.COUNT; i++)
+            if (i == models.current) t.print("*", 110, 22 + i * 12, ui.C_ORANGE, image.font8)
+        printLines(t, ui.wrap(models.INFO[this.sel], 25), 4, 83, 9, 3, ui.C_DARKBLUE)
+        ui.footer(t, "A: choose     B: back")
+    }
+}
+
+// =====================================================================
+class SlotScreen extends Screen {
+    sel: number
+    counts: number[]
+    constructor() {
+        super()
+        this.sel = store.lastSlot()
+        this.counts = []
+        for (let i = 0; i < store.SLOTS; i++) this.counts.push(store.load(i).ruleCount())
+    }
+    key(k: number) {
+        this.sel = listKey(k, this.sel, store.SLOTS)
+        if (k == K_B) { ui.back(); ui.go(new HomeScreen()) }
+        else if (k == K_A) {
+            ui.select()
+            store.setLastSlot(this.sel)
+            ui.go(new EditorScreen(this.sel))
+        }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "My programs (" + models.name() + ")")
+        const items: string[] = []
+        for (let i = 0; i < store.SLOTS; i++)
+            items.push("Program " + (i + 1) + "  " + (this.counts[i] == 0 ? "(empty)" : "(" + this.counts[i] + " rules)"))
+        drawList(t, items, this.sel, 30, 18)
+        ui.footer(t, "A: edit      B: back")
+    }
+}
+
+// =====================================================================
+class SamplesScreen extends Screen {
+    sel: number
+    choosing: boolean
+    slot: number
+    constructor() {
+        super()
+        this.sel = 0
+        this.choosing = false
+        this.slot = store.lastSlot()
+    }
+    key(k: number) {
+        if (this.choosing) {
+            if (k == K_LEFT && this.slot > 0) { this.slot--; ui.click() }
+            else if (k == K_RIGHT && this.slot < store.SLOTS - 1) { this.slot++; ui.click() }
+            else if (k == K_B) { this.choosing = false; ui.back() }
+            else if (k == K_A) {
+                store.save(this.slot, samples.make(samples.list()[this.sel]))
+                store.setLastSlot(this.slot)
+                ui.success()
+                ui.go(new EditorScreen(this.slot))
+            }
+            return
+        }
+        this.sel = listKey(k, this.sel, samples.list().length)
+        if (k == K_B) { ui.back(); ui.go(new HomeScreen()) }
+        else if (k == K_A) { ui.select(); this.choosing = true }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "Samples for " + models.name())
+        const ids = samples.list()
+        const names: string[] = []
+        for (let i = 0; i < ids.length; i++) names.push(samples.NAMES[ids[i]])
+        drawList(t, names, this.sel, 22, 11)
+        printLines(t, ui.wrap(samples.INFO[ids[this.sel]], 25), 6, 91, 9, 2, ui.C_DARKBLUE)
+        if (this.choosing) {
+            ui.panel(t, 4, 36, 152, 46, 1, ui.C_BLUE)
+            ui.center(t, "Load into which program?", 41, ui.C_INK)
+            for (let i = 0; i < store.SLOTS; i++) {
+                const x = 30 + i * 36
+                const on = i == this.slot
+                ui.panel(t, x, 56, 28, 18, on ? ui.C_ORANGE : ui.C_SOFT, on ? -1 : ui.C_LINE)
+                t.print("" + (i + 1), x + 11, 61, on ? 1 : ui.C_INK, image.font8)
+            }
+            ui.footer(t, "A: load (replace) B: back")
+        } else ui.footer(t, "A: use sample   B: back")
+    }
+}
+
+// =====================================================================
+class ConnectScreen extends Screen {
+    back: Screen
+    then: Screen
+    sel: number
+    lastScan: number
+    switchedAt: number     // robot type was changed to match the robot
+    constructor(back: Screen, then: Screen) {
+        super()
+        this.back = back
+        this.then = then
+        this.sel = 0
+        this.lastScan = -10000
+        this.switchedAt = 0
+    }
+    enter() {
+        link.found = []
+        mleds.show(mleds.CAR)
+    }
+    sorted(): FoundRobot[] {
+        const a = link.found.slice(0)
+        a.sort(function (x: FoundRobot, y: FoundRobot) { return x.rssi - y.rssi })
+        return a
+    }
+    update() {
+        if (this.switchedAt) {
+            if (control.millis() - this.switchedAt > 2200) ui.go(this.then)
+            return
+        }
+        if (control.millis() - this.lastScan > 900) {
+            this.lastScan = control.millis()
+            link.discover()
+        }
+    }
+    key(k: number) {
+        if (this.switchedAt) return
+        const list = this.sorted()
+        this.sel = listKey(k, this.sel, list.length)
+        if (k == K_B) { ui.back(); ui.go(this.back) }
+        else if (k == K_A && list.length > 0) {
+            const fr = list[Math.min(this.sel, list.length - 1)]
+            link.pair(fr)
+            link.simple(zproto.IDENTIFY, fr.serial)
+            ui.success()
+            const m = models.forBoard(fr.board)
+            if (m != models.current) {
+                models.set(m)
+                this.switchedAt = control.millis()   // show the message, then go on
+            } else ui.go(this.then)
+        }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "Pair your robot")
+        const list = this.sorted()
+        if (list.length == 0) {
+            const dots = "...".substr(0, (control.millis() >> 9) % 4)
+            ui.center(t, "Searching" + dots, 36, ui.C_BLUE)
+            ui.center(t, "Switch your robot on.", 56, ui.C_INK)
+            ui.center(t, "It scrolls its name", 68, ui.C_INK)
+            ui.center(t, "when it starts.", 80, ui.C_INK)
+        } else {
+            for (let i = 0; i < list.length && i < 6; i++) {
+                const y = 23 + i * 13
+                const fr = list[i]
+                const on = i == this.sel
+                if (on) {
+                    ui.panel(t, 4, y - 2, 152, 11, ui.C_BLUE, -1)
+                    t.fillRect(4, y - 1, 2, 9, ui.C_ORANGE)
+                }
+                const c = on ? 1 : ui.C_INK
+                t.print(fr.name, 12, y, c, image.font8)
+                if (fr.serial == link.robot) t.print("*", 4, y, ui.C_ORANGE, image.font8)
+                const bd = fr.board < 0 ? "" : models.boardName(fr.board)
+                t.print(bd, 50, y, models.fitsBoard(fr.board) ? c : 2, image.font8)
+                ui.bars(t, 138, y, fr.rssi)
+            }
+            t.print("closest robot is on top", 4, 102, ui.C_DARKBLUE, image.font5)
+        }
+        if (this.switchedAt) {
+            ui.panel(t, 8, 34, 144, 46, 1, ui.C_ORANGE)
+            ui.center(t, link.robotName + " has a", 39, ui.C_INK)
+            ui.center(t, models.boardName(link.robotBoard) + " board.", 50, ui.C_INK)
+            ui.center(t, "Robot type is now", 61, ui.C_INK)
+            ui.center(t, models.name(), 70, ui.C_BLUE)
+        }
+        ui.footer(t, "A: pick robot   B: back")
+    }
+}
+
+// =====================================================================
+class SendScreen extends Screen {
+    ed: EditorScreen
+    phase: number      // 0 sending, 1 done, 2 failed
+    t0: number
+    constructor(ed: EditorScreen) {
+        super()
+        this.ed = ed
+        this.phase = 0
+        this.t0 = 0
+    }
+    enter() {
+        if (!link.robot) {
+            ui.go(new ConnectScreen(this.ed, new SendScreen(this.ed)))
+            return
+        }
+        this.start()
+    }
+    start() {
+        if (!models.fitsBoard(link.robotBoard)) {
+            link.lastError = "Wrong robot type!"
+            this.phase = 2
+            mleds.show(mleds.CROSS)
+            ui.error()
+            return
+        }
+        this.phase = 0
+        link.progress = 0
+        mleds.show(mleds.UP)
+        const img = this.ed.prog.serialize(true)
+        control.runInParallel(() => {
+            const ok = link.sendProgram(img)
+            this.t0 = control.millis()
+            if (ok) {
+                this.phase = 1
+                mleds.show(mleds.CHECK)
+                ui.success()
+            } else {
+                this.phase = 2
+                mleds.show(mleds.CROSS)
+                ui.error()
+            }
+        })
+    }
+    update() {
+        if (this.phase == 1 && control.millis() - this.t0 > 900) ui.go(new RunScreen(this.ed))
+    }
+    key(k: number) {
+        if (this.phase != 2) return
+        if (k == K_A) { ui.select(); this.start() }
+        else if (k == K_B) { ui.back(); ui.go(this.ed) }
+        else if (k == K_DOWN) { ui.select(); ui.go(new ConnectScreen(this.ed, new SendScreen(this.ed))) }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "Sending to " + link.robotName)
+        const x = 10 + Math.idiv(link.progress * 120, 100)
+        t.drawTransparentImage(icons.CAR, x, 40)
+        ui.panel(t, 10, 58, 140, 10, ui.C_SOFT, ui.C_LINE)
+        t.fillRect(12, 60, Math.idiv(link.progress * 136, 100), 6, ui.C_ORANGE)
+        if (this.phase == 1) ui.center(t, "Done! The robot is running.", 80, 7)
+        if (this.phase == 2) {
+            ui.center(t, link.lastError, 76, 2)
+            if (link.lastError == "Wrong robot type!") {
+                ui.center(t, link.robotName + ": " + models.boardName(link.robotBoard) + " board", 88, ui.C_INK)
+                ui.center(t, "Program: " + models.name(), 98, ui.C_INK)
+            } else {
+                ui.center(t, "Is the robot switched on", 88, ui.C_INK)
+                ui.center(t, "and close by?", 98, ui.C_INK)
+            }
+            ui.footer(t, "A:retry B:back DOWN:robot")
+        } else ui.footer(t, "Keep the robot close...")
+    }
+}
+
+// =====================================================================
+// Run screen: live sensor view + ARCADE:BIT buttons go to the program
+class RunScreen extends Screen {
+    back: Screen
+    lastPing: number
+    holdA: number
+    holdB: number
+    stopSent: boolean
+    constructor(back: Screen) {
+        super()
+        this.back = back
+        this.lastPing = -10000
+        this.holdA = 0
+        this.holdB = 0
+        this.stopSent = false
+    }
+    enter() { mleds.show(mleds.PLAY) }
+    update() {
+        const now = control.millis()
+        if (now - this.lastPing > 1500) {
+            this.lastPing = now
+            link.ping()
+        }
+        if (controller.A.isPressed()) {
+            if (!this.holdA) this.holdA = now
+            if (now - this.holdA > 1000 && !this.stopSent) {
+                this.stopSent = true
+                link.stop()
+                ui.back()
+            }
+        } else { this.holdA = 0; this.stopSent = false }
+        if (controller.B.isPressed()) {
+            if (!this.holdB) this.holdB = now
+            if (now - this.holdB > 800) {
+                this.holdB = 0
+                ui.back()
+                ui.go(this.back)
+            }
+        } else this.holdB = 0
+    }
+    key(k: number) {
+        const map = [tid.F_R_UP, tid.F_R_DOWN, tid.F_R_LEFT, tid.F_R_RIGHT, tid.F_R_A, tid.F_R_B]
+        if (k == K_A && link.stState != zproto.ST_RUNNING && link.connected()) {
+            link.run()
+            ui.select()
+            return
+        }
+        link.remote(map[k])
+        ui.click()
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        const on = link.connected()
+        let st = "not connected"
+        if (on) st = link.stState == zproto.ST_RUNNING ? "running page " + (link.stPage + 1)
+            : link.stState == zproto.ST_DRIVING ? "driving" : "stopped (A: run)"
+        ui.header(t, link.robotName + ": " + st)
+        if (!on) t.fillRect(0, 16, 160, 1, 2)
+
+        // sensors
+        ui.panel(t, 4, 21, 94, 60, ui.C_SOFT, ui.C_LINE)
+        t.print("distance", 8, 24, ui.C_DARKBLUE, image.font5)
+        const d = link.stDist
+        t.print(on ? (d >= 255 ? "far" : d + " cm") : "--", 8, 32, ui.C_INK, image.font8)
+        const bw = on ? Math.max(0, 84 - Math.min(84, d)) : 0
+        t.fillRect(8, 42, 84, 4, ui.C_LINE)
+        t.fillRect(8, 42, bw, 4, d < 20 ? 2 : 7)
+        t.print("line", 8, 51, ui.C_DARKBLUE, image.font5)
+        for (let i = 0; i < 5; i++) {
+            const l = link.stLine
+            const hit = on && (l == 6 || l == i + 1)
+            t.fillRect(8 + i * 12, 59, 10, 6, hit ? ui.C_INK : ui.C_LINE)
+        }
+        if (on && link.stLight != 255) t.print("light " + link.stLight, 8, 69, ui.C_DARKBLUE, image.font5)
+
+        // controller
+        const cx = 128, cy = 48
+        const pad = [controller.up.isPressed(), controller.down.isPressed(), controller.left.isPressed(), controller.right.isPressed()]
+        t.fillRect(cx - 24, cy - 4, 8, 8, pad[2] ? ui.C_ORANGE : ui.C_INK)
+        t.fillRect(cx - 8, cy - 4, 8, 8, pad[3] ? ui.C_ORANGE : ui.C_INK)
+        t.fillRect(cx - 16, cy - 12, 8, 8, pad[0] ? ui.C_ORANGE : ui.C_INK)
+        t.fillRect(cx - 16, cy + 4, 8, 8, pad[1] ? ui.C_ORANGE : ui.C_INK)
+        t.fillCircle(cx + 8, cy + 6, 5, controller.A.isPressed() ? ui.C_ORANGE : 2)
+        t.fillCircle(cx + 20, cy - 4, 5, controller.B.isPressed() ? ui.C_ORANGE : 7)
+        t.print("A", cx + 6, cy + 2, 1, image.font5)
+        t.print("B", cx + 18, cy - 8, 1, image.font5)
+
+        t.print("Buttons go to your program", 4, 86, ui.C_INK, image.font8)
+        t.print("(ARCADE:BIT button tiles)", 4, 96, ui.C_DARKBLUE, image.font8)
+        if (this.holdA) t.fillRect(0, screen.height - 13, Math.min(160, Math.idiv((control.millis() - this.holdA) * 160, 1000)), 2, 2)
+        ui.footer(t, "hold A: stop  hold B: back")
+    }
+}
+
+// =====================================================================
+class DriveScreen extends Screen {
+    back: Screen
+    lights: boolean
+    lastSend: number
+    bDown: number
+    l: number
+    r: number
+    grip: boolean
+    constructor(back: Screen) {
+        super()
+        this.back = back
+        this.grip = false
+        this.lights = false
+        this.lastSend = 0
+        this.bDown = 0
+        this.l = 0
+        this.r = 0
+    }
+    enter() {
+        if (!link.robot) {
+            ui.go(new ConnectScreen(this.back, new DriveScreen(this.back)))
+            return
+        }
+        mleds.show(mleds.CAR)
+    }
+    leave() {
+        link.drive(0, 0, 0)
+        link.drive(0, 0, 0)
+    }
+    key(k: number) {
+        // claw / shooter robots: A opens and closes
+        if (k == K_A && robots.hasGrip(models.current)) {
+            this.grip = !this.grip
+            ui.click()
+        }
+    }
+    update() {
+        const now = control.millis()
+        const up = controller.up.isPressed(), dn = controller.down.isPressed()
+        const lf = controller.left.isPressed(), rt = controller.right.isPressed()
+        const S = 110, T = 75
+        let l = 0, r = 0
+        if (up || dn) {
+            const s = up ? S : -S
+            l = s; r = s
+            if (lf) l = Math.idiv(s, 3)
+            if (rt) r = Math.idiv(s, 3)
+        } else if (lf) { l = -T; r = T }
+        else if (rt) { l = T; r = -T }
+        this.l = l
+        this.r = r
+        // B: short press = lights, hold = leave
+        if (controller.B.isPressed()) {
+            if (!this.bDown) this.bDown = now
+            if (now - this.bDown > 800) {
+                this.bDown = 0
+                ui.back()
+                ui.go(this.back)
+                return
+            }
+        } else if (this.bDown) {
+            this.bDown = 0
+            this.lights = !this.lights
+            ui.click()
+        }
+        if (now - this.lastSend > 100) {
+            this.lastSend = now
+            let f = 0
+            if (this.lights) f |= zproto.DF_LIGHTS
+            if (robots.hasGrip(models.current)) { if (this.grip) f |= zproto.DF_GRIP }
+            else if (controller.A.isPressed()) f |= zproto.DF_HORN
+            link.drive(l, r, f)
+        }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        const on = link.connected()
+        ui.header(t, "Driving " + link.robotName + (on ? "" : " (no signal)"))
+        if (!on) t.fillRect(0, 16, 160, 1, 2)
+        const cx = 56, cy = 64
+        // arrows light up while pressed
+        const hl = [controller.up.isPressed(), controller.down.isPressed(), controller.left.isPressed(), controller.right.isPressed()]
+        const pos = [[cx - 8, cy - 30], [cx - 8, cy + 14], [cx - 30, cy - 8], [cx + 14, cy - 8]]
+        const ids = [tid.F_R_UP, tid.F_R_DOWN, tid.F_R_LEFT, tid.F_R_RIGHT]
+        for (let i = 0; i < 4; i++) {
+            t.drawTransparentImage(icons.tile(ids[i], hl[i] ? tiles.K_TRASH : tiles.K_ACT), pos[i][0], pos[i][1])
+        }
+        t.drawTransparentImage(icons.CAR, cx - 8, cy - 7)
+        t.print("lights " + (this.lights ? "ON" : "off"), 96, 34, this.lights ? ui.C_ORANGE : ui.C_INK, image.font8)
+        let aLabel = "A: horn"
+        if (models.current == robots.STRIKERBIT) aLabel = this.grip ? "A: open" : "A: shoot"
+        else if (robots.hasGrip(models.current)) aLabel = this.grip ? "A: open" : "A: grab"
+        t.print(aLabel, 96, 50, ui.C_INK, image.font8)
+        if (on) t.print(link.stDist >= 255 ? "dist: far" : "dist: " + link.stDist + "cm", 96, 66, ui.C_DARKBLUE, image.font8)
+        ui.footer(t, "B: lights   hold B: back")
+    }
+}
+
+// =====================================================================
+// Save to laptop: the program goes over the USB cable to the
+// RobotCode-Save page, which turns it into a robot .hex file.
+//   ROBOTCODE:1:<program no>:<robot type>:<image hex>:<checksum>
+class SaveScreen extends Screen {
+    back: Screen
+    sel: number
+    sending: boolean
+    saved: boolean
+    lastSend: number
+    line: string
+    heard: string
+    constructor(back: Screen) {
+        super()
+        this.back = back
+        this.sel = store.lastSlot()
+        this.sending = false
+        this.saved = false
+        this.lastSend = 0
+        this.line = ""
+        this.heard = ""
+    }
+    enter() {
+        mleds.show(mleds.UP)
+        serial.setTxBufferSize(250)
+        serial.setRxBufferSize(64)
+    }
+    start() {
+        const prog = store.load(this.sel)
+        const img = prog.serialize(true)
+        let sum = 0
+        for (let i = 0; i < img.length; i++) sum = (sum + img[i]) & 0xffff
+        this.line = "ROBOTCODE:1:" + (this.sel + 1) + ":" + models.current + ":" + img.toHex() + ":" + sum + "\n"
+        this.sending = true
+        this.saved = false
+        this.heard = ""
+        this.lastSend = 0
+    }
+    update() {
+        if (!this.sending) return
+        // the laptop page answers ROBOTCODE-OK when the file is saved
+        const got = serial.readString()
+        if (got && got.length) {
+            this.heard = (this.heard + got).substr(-40)
+            if (this.heard.indexOf("ROBOTCODE-OK") >= 0) {
+                this.sending = false
+                this.saved = true
+                mleds.show(mleds.CHECK)
+                ui.success()
+                return
+            }
+        }
+        const now = control.millis()
+        if (now - this.lastSend > 1000) {
+            this.lastSend = now
+            const s = this.line
+            control.runInParallel(function () {
+                // small pieces so the serial buffer never overflows
+                for (let i = 0; i < s.length; i += 200) {
+                    serial.writeString(s.substr(i, 200))
+                    pause(25)
+                }
+            })
+        }
+    }
+    key(k: number) {
+        if (this.sending || this.saved) {
+            if (k == K_B) {
+                ui.back()
+                this.sending = false
+                this.saved = false
+                mleds.show(mleds.UP)
+            }
+            return
+        }
+        this.sel = listKey(k, this.sel, store.SLOTS)
+        if (k == K_B) { ui.back(); ui.go(this.back) }
+        else if (k == K_A) {
+            if (store.load(this.sel).ruleCount() == 0) { ui.error(); return }
+            ui.select()
+            this.start()
+        }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        ui.header(t, "Save to laptop")
+        if (this.saved) {
+            ui.center(t, "Saved!", 34, 7)
+            printLines(t, ["The robot file is in the", "laptop's Downloads folder.", "Drag it onto a robot's", "MICROBIT drive to give the", "robot this program."], 4, 50, 10, 5, ui.C_INK)
+            ui.footer(t, "B: back")
+            return
+        }
+        if (this.sending) {
+            const dots = "...".substr(0, (control.millis() >> 9) % 4)
+            ui.center(t, "Sending program " + (this.sel + 1) + dots, 23, ui.C_BLUE)
+            printLines(t, ["1. Connect the ARCADE:BIT", "   micro:bit to the laptop", "   with a USB cable.", "2. Open RobotCode-Save.html", "   in Chrome or Edge.", "3. Click Connect, pick the", "   micro:bit."], 4, 36, 10, 7, ui.C_INK)
+            ui.footer(t, "B: stop")
+            return
+        }
+        const items: string[] = []
+        for (let i = 0; i < store.SLOTS; i++) {
+            const n = store.load(i).ruleCount()
+            items.push("Program " + (i + 1) + "  " + (n == 0 ? "(empty)" : "(" + n + " rules)"))
+        }
+        drawList(t, items, this.sel, 26, 14)
+        printLines(t, ui.wrap("Makes a robot .hex file of this program on the laptop, for " + models.name() + ".", 25), 6, 74, 9, 3, ui.C_DARKBLUE)
+        ui.footer(t, "A: save      B: back")
+    }
+}
+
+// =====================================================================
+// Help: a list of topics, each one a few pages long
+const HELP_TOPICS = [
+    "Getting started",
+    "Choose robot type",
+    "Pair your robot",
+    "Write rules",
+    "WHEN tiles",
+    "DO tiles",
+    "Pages and timing",
+    "Send and run",
+    "Drive mode",
+    "Samples and programs",
+    "Save to laptop",
+    "Robot buttons",
+    "Trouble?"
+]
+// "|" starts a new paragraph
+const HELP_TEXT = [
+    "ROBOT:CODE lets you program Cytron micro:bit robots with picture tiles, no laptop needed.|Your teacher flashes RobotCode-ROBOT.hex onto the robot's micro:bit once. It works in ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro and MOTION:BIT robots.|Then: 1. choose your robot type, 2. pair your robot, 3. write rules, 4. press GO.",
+    "Home > Type. Pick the robot you have: ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro or MOTION:BIT (any robot you build on a MOTION:BIT).|The tile picker then only shows tiles your robot can do. Tiles with a red cross are skipped.|When you pair a robot, the type changes by itself if it does not fit the robot's board.",
+    "Home > Pair. Switch your robot on. It scrolls its name, for example zuvov.|Wait for the list, then pick your robot's name with A. The closest robot is on top. Your robot flashes and beeps.|The ARCADE:BIT remembers it. Press B on the robot to see its name again.",
+    "Home > Code my robot > a program.|Each row is a rule: WHEN something happens (purple tiles), DO something (blue tiles).|D-pad moves. A on an empty square adds a tile. A on a tile changes it, or removes it with the bin. The number at the left opens: insert, delete, move, copy.|B goes to the top bar, B again goes home. Your work saves itself.",
+    "page starts: once when the page begins.|robot button A/B, logo, shake, loud sound: the robot's micro:bit.|obstacle: distance sensor, add 10/20/30cm or clear.|line: line sensor, add left/middle/right/lost/all.|light: dark or bright. timer: every 1/4s, 1s, 5s.|ARCADE:BIT button: from the Run screen. radio number: from another robot.|Empty WHEN = always.",
+    "move: forward, backward, spin, curve. Add speed 1-5 and time (times add up).|stop motors. headlights (ZOOM:BIT). RGB lights: 1 or 2 colours.|claw (BEETLE:BIT) or shooter (STRIKER:BIT): open or close.|show picture: draw on the 5x5 LEDs. play sound: up to 3.|servo: S1-S4 (S1-S8 on MOTION:BIT) and an angle.|send radio number, switch page.",
+    "A program has 5 pages. Page 1 runs first. The switch page tile jumps to another page.|The robot checks every rule 50 times a second, top to bottom.|Sensors like obstacle and line fire while true. Buttons, timers and page starts fire once.|If two rules move the motors, the lower rule wins. A move with a time finishes first.",
+    "Press GO in the top bar. The program goes to your paired robot by radio and starts.|The Run screen shows the robot's sensors. The ARCADE:BIT buttons go to your ARCADE:BIT button rules.|Hold A to stop the robot. Hold B to go back. The stop button in the top bar stops it too.",
+    "Home > Drive. Steer with the D-pad.|B: lights on/off (headlights or white RGB).|A: horn. BEETLE:BIT: grab / let go. STRIKER:BIT: shoot / open.|Hold B to go back.",
+    "You have 3 programs. Home > Code my robot picks one.|Home > Samples shows ready-made programs for your robot type. Pick one, then choose which program to replace.|Programs are saved in the ARCADE:BIT, even when it is off.",
+    "Home > Save to laptop. Pick a program.|Connect the ARCADE:BIT's micro:bit to the laptop with a USB cable. On the laptop open RobotCode-Save.html in Chrome or Edge and click Connect.|A .hex file goes to the laptop's Downloads folder. Drag it onto any robot's MICROBIT drive: the robot gets the runtime and your program.",
+    "R on the robot: no program yet. Arrow: a program is ready.|A: run the program. A+B: stop. B: show the robot's name.|The robot keeps its last program when switched off.",
+    "Robot not found: switch it on, stand close, check its battery.|Wrong robot type: change Home > Type.|Robot drives backwards: swap that motor's wires.|Claw does not close: recalibrate the servo horn (guidebook).|Save to laptop does nothing: use Chrome or Edge and a data USB cable."
+]
+
+class HelpScreen extends Screen {
+    back: Screen
+    sel: number
+    top: number
+    topic: number      // -1 = topic list
+    page: number
+    lines: string[]
+    constructor(back: Screen) {
+        super()
+        this.back = back
+        this.sel = 0
+        this.top = 0
+        this.topic = -1
+        this.page = 0
+        this.lines = []
+    }
+    static PER_PAGE() { return Math.idiv(screen.height - 10 - 22, 10) }
+    open(i: number) {
+        this.topic = i
+        this.page = 0
+        this.lines = []
+        const paras = HELP_TEXT[i].split("|")
+        for (let p = 0; p < paras.length; p++) {
+            const w = ui.wrap(paras[p], 26)
+            for (let j = 0; j < w.length; j++) this.lines.push(w[j])
+            if (p < paras.length - 1) this.lines.push("")
+        }
+    }
+    pages(): number {
+        return Math.max(1, Math.idiv(this.lines.length + HelpScreen.PER_PAGE() - 1, HelpScreen.PER_PAGE()))
+    }
+    key(k: number) {
+        if (this.topic < 0) {
+            this.sel = listKey(k, this.sel, HELP_TOPICS.length)
+            const vis = 7
+            if (this.sel < this.top) this.top = this.sel
+            if (this.sel >= this.top + vis) this.top = this.sel - vis + 1
+            if (k == K_A) { ui.select(); this.open(this.sel) }
+            else if (k == K_B) { ui.back(); ui.go(this.back) }
+            return
+        }
+        if (k == K_LEFT || k == K_UP) { if (this.page > 0) { this.page--; ui.click() } }
+        else if (k == K_RIGHT || k == K_DOWN || k == K_A) {
+            if (this.page < this.pages() - 1) { this.page++; ui.click() }
+            else if (k == K_A) { ui.back(); this.topic = -1 }
+        } else if (k == K_B) { ui.back(); this.topic = -1 }
+    }
+    draw(t: Image) {
+        t.fill(ui.C_BG)
+        if (this.topic < 0) {
+            ui.header(t, "Help: topics")
+            const vis = 7
+            for (let i = 0; i < vis && this.top + i < HELP_TOPICS.length; i++) {
+                const n = this.top + i
+                ui.listItem(t, (n + 1) + ". " + HELP_TOPICS[n], 4, 22 + i * 12, 152, n == this.sel)
+            }
+            if (this.top > 0) t.fillRect(154, 20, 3, 2, ui.C_ORANGE)
+            if (this.top + vis < HELP_TOPICS.length) t.fillRect(154, 22 + vis * 12 - 4, 3, 2, ui.C_ORANGE)
+            ui.footer(t, "A: read      B: back")
+            return
+        }
+        const np = this.pages()
+        ui.header(t, HELP_TOPICS[this.topic] + (np > 1 ? " " + (this.page + 1) + "/" + np : ""))
+        const per = HelpScreen.PER_PAGE()
+        for (let i = 0; i < per; i++) {
+            const n = this.page * per + i
+            if (n >= this.lines.length) break
+            t.print(this.lines[n], 2, 22 + i * 10, ui.C_INK, image.font8)
+        }
+        ui.footer(t, np > 1 ? "< > pages   B: topics" : "B: topics")
+    }
+}
