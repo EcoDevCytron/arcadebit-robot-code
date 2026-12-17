@@ -67,7 +67,7 @@ namespace engine {
     export function modelOf(buf: Buffer): number {
         if (!buf || buf.length < 4 || buf[0] != tid.PROG_MAGIC) return -1
         if (buf[1] == 1) return robots.ZOOMBIT          // first version: ZOOM:BIT only
-        if (buf[1] == tid.PROG_VERSION && buf[2] < robots.COUNT) return buf[2]
+        if ((buf[1] == tid.PROG_VERSION || buf[1] == tid.PROG_VERSION_NUM) && buf[2] < robots.COUNT) return buf[2]
         return -1
     }
 
@@ -90,9 +90,14 @@ namespace engine {
                 const nw = buf[p++]
                 if (nw > tid.MAX_WHEN || p + nw > buf.length) return false
                 for (let k = 0; k < nw; k++) {
-                    if (k == 0) r.sensor = buf[p]
-                    else r.filters.push(buf[p])
-                    p++
+                    if (p >= buf.length) return false
+                    let t = buf[p++]
+                    if (tid.hasValue(t)) {          // "my number" tile: value byte follows
+                        if (p >= buf.length) return false
+                        t = tid.withValue(t, buf[p++])
+                    }
+                    if (k == 0) r.sensor = t
+                    else r.filters.push(t)
                 }
                 if (p >= buf.length) return false
                 const nd = buf[p++]
@@ -100,7 +105,11 @@ namespace engine {
                 const end = p + nd
                 let k = 0
                 while (p < end) {
-                    const t = buf[p++]
+                    let t = buf[p++]
+                    if (k > 0 && tid.hasValue(t)) {
+                        if (p >= end) return false
+                        t = tid.withValue(t, buf[p++])
+                    }
                     if (k == 0) {
                         r.act = t
                         if (t == tid.A_SHOW) {
@@ -135,7 +144,11 @@ namespace engine {
     }
 
     // ---------------- outputs ----------------
+    /** true while the robot shows its pairing passcode: programs may not draw */
+    export let ledsHeld = false
+
     export function showLeds(bits: number) {
+        if (ledsHeld) { ledShown = -1; return }
         if (bits == ledShown) return
         ledShown = bits
         for (let r = 0; r < 5; r++)
@@ -143,6 +156,11 @@ namespace engine {
                 if ((bits >> (r * 5 + c)) & 1) led.plot(c, r)
                 else led.unplot(c, r)
             }
+    }
+
+    /** the display was changed behind our back: draw the next picture again */
+    export function forgetLeds() {
+        ledShown = -1
     }
 
     /** 25-char pattern, "#" = on */
@@ -203,8 +221,17 @@ namespace engine {
         return 0
     }
 
-    function durationOf(list: number[]): number {
-        return countOf(list, tid.M_T_QUARTER) * 250 + countOf(list, tid.M_T_1S) * 1000 + countOf(list, tid.M_T_5S) * 5000
+    /** value of the first "my number" tile `id` in the list, or -1 */
+    function numberOf(list: number[], id: number): number {
+        for (let i = 0; i < list.length; i++) if (tid.base(list[i]) == id) return tid.valueOf(list[i])
+        return -1
+    }
+
+    /** total time in ms: preset times add up, plus "my time" */
+    export function durationOf(list: number[]): number {
+        let ms = countOf(list, tid.M_T_QUARTER) * 250 + countOf(list, tid.M_T_1S) * 1000 + countOf(list, tid.M_T_5S) * 5000
+        for (let i = 0; i < list.length; i++) if (tid.base(list[i]) == tid.M_TIME) ms += tid.valueOf(list[i]) * 100
+        return ms
     }
 
     export function tick() {
@@ -288,7 +315,8 @@ namespace engine {
         const m = r.mods
         if (act >= tid.A_FORWARD && act <= tid.A_CURVE_RIGHT) {
             const sp = firstInRange(m, tid.M_SPEED_1, tid.M_SPEED_5)
-            const p = SPEEDS[sp ? sp - tid.M_SPEED_1 + 1 : 3]
+            const pct = numberOf(m, tid.M_POWER)
+            const p = pct >= 0 ? Math.idiv(Math.min(100, pct) * 255, 100) : SPEEDS[sp ? sp - tid.M_SPEED_1 + 1 : 3]
             const slow = Math.idiv(p * 35, 100)
             let l = p, rr = p
             if (act == tid.A_BACKWARD) { l = -p; rr = -p }
@@ -372,7 +400,8 @@ namespace engine {
                 let ch = 1
                 for (let i = 0; i < m.length; i++) if (tid.servoNum(m[i])) { ch = tid.servoNum(m[i]); break }
                 const an = firstInRange(m, tid.M_ANG_0, tid.M_ANG_180)
-                hw.servo(ch, an ? (an - tid.M_ANG_0) * 45 : 90)
+                const my = numberOf(m, tid.M_ANGLE)
+                hw.servo(ch, my >= 0 ? Math.min(180, my) : an ? (an - tid.M_ANG_0) * 45 : 90)
                 break
             }
             case tid.A_RADIO: {

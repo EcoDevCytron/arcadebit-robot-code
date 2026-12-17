@@ -37,6 +37,13 @@ namespace link {
     export let stLight = 255
     export let stAt = -100000
 
+    // pairing: answers from the robot we are pairing with
+    let pairWith = 0
+    let pairShown = false
+    let pairRes = -1
+    /** the paired robot does not know this ARCADE:BIT: pair again with its passcode */
+    export let needPair = false
+
     let ackXfer = -1
     let ackIdx = -1
     let ackOk = 0
@@ -78,6 +85,12 @@ namespace link {
                 robotBoard = fr.board
                 settings.writeNumber("robotBoard", robotBoard)
             }
+        } else if (t == zproto.PAIR_SHOW && sender == pairWith) {
+            pairShown = true
+        } else if (t == zproto.PAIR_RES && sender == pairWith && b.length >= 6) {
+            pairRes = b[5]
+        } else if (t == zproto.NEED_PAIR && sender == robot) {
+            needPair = true
         } else if (t == zproto.ACK && sender == robot && b.length >= 8) {
             ackXfer = b[5]
             ackIdx = b[6]
@@ -104,6 +117,40 @@ namespace link {
         settings.writeString("robotName", robotName)
         settings.writeNumber("robotBoard", robotBoard)
         stAt = -100000
+        needPair = false
+    }
+
+    /** Blocking: ask the robot to show its passcode. false = no answer
+     *  (robot off, too far, or robot software older than the passcode) */
+    export function askPasscode(serial: number): boolean {
+        pairWith = serial
+        pairShown = false
+        for (let tries = 0; tries < 10; tries++) {
+            simple(zproto.PAIR_REQ, serial)
+            const t0 = control.millis()
+            while (control.millis() - t0 < 100) {
+                if (pairShown) return true
+                pause(5)
+            }
+        }
+        return false
+    }
+
+    /** Blocking: send the typed passcode. Returns zproto.PR_* or -1 (no answer). */
+    export function sendPasscode(serial: number, digits: number[]): number {
+        pairWith = serial
+        pairRes = -1
+        const b = packet(zproto.PAIR_CODE, serial, 9)
+        for (let i = 0; i < 4; i++) b[5 + i] = digits[i]
+        for (let tries = 0; tries < 10; tries++) {
+            radio.sendBuffer(b)
+            const t0 = control.millis()
+            while (control.millis() - t0 < 100) {
+                if (pairRes >= 0) return pairRes
+                pause(5)
+            }
+        }
+        return -1
     }
 
     function packet(type: number, target: number, len: number): Buffer {
@@ -157,6 +204,7 @@ namespace link {
             const t0 = control.millis()
             while (control.millis() - t0 < 90) {
                 if (ackXfer == xfer && ackIdx == idx) return true
+                if (needPair) return false
                 pause(4)
             }
         }
@@ -165,11 +213,14 @@ namespace link {
 
     export let progress = 0     // 0..100 while sending
     export let lastError = ""
+    export const PAIR_AGAIN = "Pair again: passcode"
+
 
     /** Blocking: call from a background fiber. */
     export function sendProgram(img: Buffer): boolean {
         lastError = ""
         if (!robot) { lastError = "No robot chosen"; return false }
+        needPair = false
         xfer = (xfer + 1) & 0xff
         ackXfer = -1
         ackIdx = -1
@@ -183,7 +234,10 @@ namespace link {
         begin[7] = img.length >> 8
         begin[8] = sum & 0xff
         begin[9] = sum >> 8
-        if (!sendUntilAck(begin, 254)) { lastError = "Robot is not answering"; return false }
+        if (!sendUntilAck(begin, 254)) {
+            lastError = needPair ? PAIR_AGAIN : "Robot is not answering"
+            return false
+        }
 
         const n = Math.idiv(img.length + zproto.CHUNK_DATA - 1, zproto.CHUNK_DATA)
         for (let c = 0; c < n; c++) {

@@ -10,7 +10,7 @@ namespace icons {
     export const KIND_BG = [10, 12, 8, 6, 2]
 
     // ---------- tiny 3x5 font for labels inside tiles ----------
-    const MINI_CHARS = "0123456789<>/?SCMOFNLRBEHI"
+    const MINI_CHARS = "0123456789<>/?SCMOFNLRBEHI%.o"
     const MINI = [
         "###" + "#.#" + "#.#" + "#.#" + "###",
         ".#." + "##." + ".#." + ".#." + "###",
@@ -37,21 +37,34 @@ namespace icons {
         "##." + "#.#" + "##." + "#.#" + "##.",
         "###" + "#.." + "##." + "#.." + "###",
         "#.#" + "#.#" + "###" + "#.#" + "#.#",
-        "###" + ".#." + ".#." + ".#." + "###"
+        "###" + ".#." + ".#." + ".#." + "###",
+        "#.#" + "..#" + ".#." + "#.." + "#.#",     // %
+        "..." + "..." + "..." + "..." + ".#.",     // .
+        ".#." + "#.#" + ".#." + "..." + "..."      // o = degree sign
     ]
 
     export function miniWidth(s: string) {
-        return s.length * 4 - 1
+        let w = s.length * 4 - 1
+        for (let i = 0; i < s.length; i++) if (s.charAt(i) == ".") w -= 2   // narrow dot
+        return w
     }
 
     export function mini(t: Image, s: string, x: number, y: number, c: number) {
+        let cx = x
         for (let i = 0; i < s.length; i++) {
-            const k = MINI_CHARS.indexOf(s.charAt(i))
+            const ch = s.charAt(i)
+            if (ch == ".") {                    // a dot only takes 2 pixels
+                t.setPixel(cx, y + 4, c)
+                cx += 2
+                continue
+            }
+            const k = MINI_CHARS.indexOf(ch)
             if (k >= 0) {
                 const g = MINI[k]
                 for (let p = 0; p < 15; p++)
-                    if (g.charAt(p) == "#") t.setPixel(x + i * 4 + (p % 3), y + Math.idiv(p, 3), c)
+                    if (g.charAt(p) == "#") t.setPixel(cx + (p % 3), y + Math.idiv(p, 3), c)
             }
+            cx += 4
         }
     }
 
@@ -440,6 +453,13 @@ namespace icons {
         }
     }
 
+    /** "my number" tile in the picker: 123 over its unit, with a white edge */
+    function numberGlyph(t: Image, unit: string) {
+        t.drawRect(2, 1, 12, 14, 1)
+        miniC(t, "123", 3, 1)
+        miniC(t, unit, 9, 5)
+    }
+
     function needle(t: Image, deg: number) {
         // servo dial: half circle, needle at deg (0 = right, 180 = left)
         t.drawLine(1, 11, 15, 11, 1)
@@ -551,6 +571,9 @@ namespace icons {
             case tid.M_SND_SPRING: draw(t, COIL); return
             case tid.M_SND_SOARING: draw(t, BIRD); return
             case tid.M_SND_MYSTERY: bigC(t, "?", 4, 1); return
+            case tid.M_POWER: numberGlyph(t, "%"); return
+            case tid.M_TIME: numberGlyph(t, "S"); return
+            case tid.M_ANGLE: numberGlyph(t, "o"); return
         }
         if (id >= tid.M_SPEED_1 && id <= tid.M_SPEED_5) { speedBars(t, id - tid.M_SPEED_1 + 1); return }
         if (id >= tid.M_RED && id <= tid.M_BLACK) {
@@ -579,6 +602,47 @@ namespace icons {
             cache[key] = im
         }
         return im
+    }
+
+    // "my number" tiles with their number: few, so a short list is enough
+    let numKeys: number[] = []
+    let numImgs: Image[] = []
+
+    function numberTile(x: number, kind: number): Image {
+        const key = x * 5 + kind
+        const at = numKeys.indexOf(key)
+        if (at >= 0) return numImgs[at]
+        if (numKeys.length > 40) { numKeys = []; numImgs = [] }
+        const im = image.create(16, 16)
+        const bg = KIND_BG[kind]
+        im.fillRect(1, 0, 14, 16, bg)
+        im.fillRect(0, 1, 16, 14, bg)
+        const v = tid.valueOf(x)
+        switch (tid.base(x)) {
+            case tid.M_POWER: {
+                miniC(im, "" + v, 2, 1)
+                miniC(im, "%", 8, 1)
+                // power meter along the bottom
+                im.fillRect(2, 13, 12, 2, 15)
+                im.fillRect(2, 13, Math.idiv(v * 12 + 50, 100), 2, 5)
+                break
+            }
+            case tid.M_TIME:
+                miniC(im, tiles.tenths(v), 3, 1)
+                miniC(im, "S", 9, 1)
+                break
+            case tid.M_ANGLE:
+                needle(im, v)
+                break
+        }
+        numKeys.push(key)
+        numImgs.push(im)
+        return im
+    }
+
+    /** any tile in a rule: a "my number" tile shows its number */
+    export function any(x: number, kind: number): Image {
+        return tid.hasValue(x) ? numberTile(x, kind) : tile(x, kind)
     }
 
     /** A "show picture" tile with its own LED pattern */

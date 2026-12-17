@@ -32,10 +32,11 @@ class Program {
     /** forRobot: leave out rules that do nothing, or that the chosen robot cannot do */
     serialize(forRobot: boolean): Buffer {
         // worst case size: header + per rule (1 + 3 + 1 + 5 + 4)
-        const tmp = control.createBuffer(4 + tid.NUM_PAGES * (1 + tid.MAX_RULES * 14))
+        // ("my number" tiles take 2 bytes: at most 13 per rule in practice, 16 to be safe)
+        const tmp = control.createBuffer(4 + tid.NUM_PAGES * (1 + tid.MAX_RULES * 16))
         let p = 0
         tmp[p++] = tid.PROG_MAGIC
-        tmp[p++] = tid.PROG_VERSION
+        tmp[p++] = this.usesNumbers() ? tid.PROG_VERSION_NUM : tid.PROG_VERSION
         tmp[p++] = models.current
         tmp[p++] = tid.NUM_PAGES
         for (let i = 0; i < tid.NUM_PAGES; i++) {
@@ -48,11 +49,17 @@ class Program {
                 if (forRobot && (r.doo.length == 0 || !Program.fits(r))) continue
                 n++
                 tmp[p++] = r.when.length
-                for (let k = 0; k < r.when.length; k++) tmp[p++] = r.when[k]
+                for (let k = 0; k < r.when.length; k++) {
+                    tmp[p++] = tid.base(r.when[k])
+                    if (tid.hasValue(r.when[k])) tmp[p++] = tid.valueOf(r.when[k])
+                }
                 const show = r.doo.length > 0 && r.doo[0] == tid.A_SHOW
-                tmp[p++] = r.doo.length + (show ? 4 : 0)
+                let nd = r.doo.length + (show ? 4 : 0)
+                for (let k = 1; k < r.doo.length; k++) if (tid.hasValue(r.doo[k])) nd++
+                tmp[p++] = nd
                 for (let k = 0; k < r.doo.length; k++) {
-                    tmp[p++] = r.doo[k]
+                    tmp[p++] = tid.base(r.doo[k])
+                    if (k > 0 && tid.hasValue(r.doo[k])) tmp[p++] = tid.valueOf(r.doo[k])
                     if (k == 0 && show) {
                         tmp.setNumber(NumberFormat.UInt32LE, p, r.leds)
                         p += 4
@@ -62,6 +69,17 @@ class Program {
             tmp[countAt] = n
         }
         return tmp.slice(0, p)
+    }
+
+    /** does any rule use a "my number" tile? (then the image is version 3) */
+    usesNumbers(): boolean {
+        for (let i = 0; i < this.pages.length; i++)
+            for (let j = 0; j < this.pages[i].length; j++) {
+                const r = this.pages[i][j]
+                for (let k = 1; k < r.when.length; k++) if (tid.hasValue(r.when[k])) return true
+                for (let k = 1; k < r.doo.length; k++) if (tid.hasValue(r.doo[k])) return true
+            }
+        return false
     }
 
     /** can the chosen robot do this rule? */
@@ -74,7 +92,7 @@ class Program {
     static parse(buf: Buffer): Program {
         const prog = new Program()
         if (!buf || buf.length < 4 || buf[0] != tid.PROG_MAGIC) return prog
-        if (buf[1] != 1 && buf[1] != tid.PROG_VERSION) return prog
+        if (buf[1] != 1 && buf[1] != tid.PROG_VERSION && buf[1] != tid.PROG_VERSION_NUM) return prog
         let p = buf[1] == 1 ? 2 : 3       // version 2 has the robot model at byte 2
         const np = Math.min(buf[p++], tid.NUM_PAGES)
         for (let i = 0; i < np && p < buf.length; i++) {
@@ -84,11 +102,16 @@ class Program {
                 const doo: number[] = []
                 let leds = 0
                 const nw = buf[p++]
-                for (let k = 0; k < nw && p < buf.length; k++) when.push(buf[p++])
+                for (let k = 0; k < nw && p < buf.length; k++) {
+                    let t = buf[p++]
+                    if (k > 0 && tid.hasValue(t) && p < buf.length) t = tid.withValue(t, buf[p++])
+                    when.push(t)
+                }
                 const nd = buf[p++]
                 const end = Math.min(buf.length, p + nd)
                 while (p < end) {
-                    const t = buf[p++]
+                    let t = buf[p++]
+                    if (doo.length > 0 && tid.hasValue(t) && p < end) t = tid.withValue(t, buf[p++])
                     doo.push(t)
                     if (doo.length == 1 && t == tid.A_SHOW && p + 4 <= end) {
                         leds = buf.getNumber(NumberFormat.UInt32LE, p)
@@ -113,6 +136,38 @@ namespace store {
 
     export function save(slot: number, prog: Program) {
         settings.writeBuffer("zc" + slot, prog.serialize(false))
+    }
+
+    export const NAME_LEN = 18
+
+    /** the program's own name, or "Program 1".."Program 3" */
+    export function name(slot: number): string {
+        const k = "zn" + slot
+        if (settings.exists(k)) {
+            const n = settings.readString(k)
+            if (n && n.length > 0) return n
+        }
+        return "Program " + (slot + 1)
+    }
+
+    export function setName(slot: number, n: string) {
+        n = clean(n)
+        if (n.length == 0) settings.remove("zn" + slot)
+        else settings.writeString("zn" + slot, n)
+    }
+
+    /** letters, digits, space, - and _ only (the name also goes into a file name) */
+    export function clean(n: string): string {
+        if (!n) return ""
+        let out = ""
+        for (let i = 0; i < n.length && out.length < NAME_LEN; i++) {
+            const c = n.charAt(i)
+            if (c == " " && out.length == 0) continue          // no spaces at the start
+            if ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == " " || c == "-" || c == "_") out += c
+        }
+        // no spaces at the end
+        while (out.length > 0 && out.charAt(out.length - 1) == " ") out = out.substr(0, out.length - 1)
+        return out
     }
 
     export function lastSlot(): number {

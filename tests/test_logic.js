@@ -47,7 +47,8 @@ const sandbox = {
     pins: { createBuffer: mkBuf },
     settings: {
         _m: {}, exists(k) { return k in this._m }, readBuffer(k) { return this._m[k] }, writeBuffer(k, v) { this._m[k] = v },
-        readNumber(k) { return this._m[k] }, writeNumber(k, v) { this._m[k] = v }
+        readNumber(k) { return this._m[k] }, writeNumber(k, v) { this._m[k] = v },
+        readString(k) { return this._m[k] }, writeString(k, v) { this._m[k] = v }, remove(k) { delete this._m[k] }
     },
     basic: { pause() { } },
     input: { lightLevel: () => 100 },
@@ -322,6 +323,70 @@ const hw = sandbox.hw
     check(hw.gripClosed == 0, "remote B opens")
     engine.stop(); parallel.length = 0
     models.current = robots.ZOOMBIT
+}
+
+// ---------- 6. Advanced mode: "my number" tiles ----------
+{
+    models.current = robots.ZOOMBIT
+    const V = tid.withValue
+    models.advanced = false
+    check(tiles.choices([tid.A_FORWARD], 1, false).indexOf(tid.M_POWER) < 0, "Basic mode: no my-power tile")
+    check(tiles.choices([tid.S_TIMER], 1, true).indexOf(tid.M_TIME) < 0, "Basic mode: no my-time tile")
+    models.advanced = true
+    const mv = tiles.choices([tid.A_FORWARD], 1, false)
+    check(mv.indexOf(tid.M_POWER) >= 0 && mv.indexOf(tid.M_TIME) >= 0 && mv.indexOf(tid.M_ANGLE) < 0, "Advanced: move offers my power and my time")
+    const afterPow = tiles.choices([tid.A_FORWARD, V(tid.M_POWER, 50)], 2, false)
+    check(afterPow.indexOf(tid.M_SPEED_1) < 0 && afterPow.indexOf(tid.M_POWER) < 0, "power replaces speed 1-5 (one per rule)")
+    const afterT = tiles.choices([tid.A_FORWARD, V(tid.M_TIME, 15)], 2, false)
+    check(afterT.indexOf(tid.M_TIME) < 0 && afterT.indexOf(tid.M_T_1S) >= 0, "one my-time per rule, preset times still add")
+    check(tiles.choices([tid.S_TIMER], 1, true).indexOf(tid.M_TIME) >= 0, "timer offers my time")
+    const sv = tiles.choices([tid.A_SERVO, tid.M_S1], 2, false)
+    check(sv.indexOf(tid.M_ANGLE) >= 0, "servo offers my angle")
+    check(tiles.choices([tid.A_SERVO, tid.M_S1, V(tid.M_ANGLE, 0)], 3, false).indexOf(tid.M_ANG_0) < 0, "my angle replaces the angle presets")
+    check(tiles.choices([tid.A_SERVO, tid.M_S1, V(tid.M_ANGLE, 30)], 2, false).indexOf(tid.M_ANGLE) >= 0, "changing a my-angle tile offers it again")
+    check(tiles.name(V(tid.M_TIME, 15)) == "1.5 seconds" && tiles.name(V(tid.M_TIME, 20)) == "2 seconds", "time names: " + tiles.name(V(tid.M_TIME, 15)))
+    check(tiles.name(V(tid.M_POWER, 45)) == "power 45%" && tiles.name(V(tid.M_ANGLE, 0)) == "0 degrees", "power / angle names")
+    check(models.tileOk(V(tid.M_ANGLE, 120)) && !(() => { models.current = robots.REROMICRO; const r = models.tileOk(tid.A_SERVO); models.current = robots.ZOOMBIT; return r })(), "tileOk looks at the tile, not its number")
+
+    const p = new Program()
+    p.pages[0].push(new ERule([], [tid.A_FORWARD, V(tid.M_POWER, 50), V(tid.M_TIME, 15), tid.M_T_1S], 0))
+    p.pages[0].push(new ERule([tid.S_TIMER, V(tid.M_TIME, 5)], [tid.A_SERVO, tid.M_S1 + 1, V(tid.M_ANGLE, 0)], 0))
+    p.pages[1].push(new ERule([tid.S_BTN_A], [tid.A_SERVO, tid.M_S1, V(tid.M_ANGLE, 180)], 0))
+    p.pages[1].push(new ERule([], [tid.A_SHOW], 0x1ffffff))
+    const img = p.serialize(true)
+    check(img[1] == tid.PROG_VERSION_NUM, "a program with my-number tiles is version 3")
+    const back = Program.parse(p.serialize(false))
+    check(JSON.stringify(back.pages) == JSON.stringify(p.pages), "storage round trip with numbers")
+    check(engine.load(img), "robot parses version 3")
+    const r0 = engine.pages[0][0], r1 = engine.pages[0][1]
+    check(JSON.stringify(r0.mods) == JSON.stringify([V(tid.M_POWER, 50), V(tid.M_TIME, 15), tid.M_T_1S]), "robot keeps the numbers: " + r0.mods)
+    check(JSON.stringify(r1.filters) == JSON.stringify([V(tid.M_TIME, 5)]), "timer number arrives")
+    check(engine.pages[1][1].leds == 0x1ffffff, "picture after number tiles is intact")
+    check(engine.durationOf(r0.mods) == 2500, "my time 1.5 s + 1 s = 2.5 s")
+    hw.servoLog.length = 0
+    engine.start(); runTicks(1); flushParallel()
+    check(hw.l == 127 || motorLog.some(m => m[0] == 127 && m[1] == 127), "power 50% -> motor 127")
+    now += 520; runTicks(1)
+    check(hw.servoLog.some(s => s[0] == 2 && s[1] == 0), "timer every 0.5 s -> servo S2 to 0 degrees: " + JSON.stringify(hw.servoLog))
+    engine.switchPage(1); engine.evA = true; runTicks(2)
+    check(hw.servoLog.some(s => s[0] == 1 && s[1] == 180), "my angle 180")
+    engine.stop(); parallel.length = 0
+    // damaged v3 image: value byte missing
+    const cut = img.slice(0, 9)
+    check(!engine.load(cut), "cut-off version 3 image is refused")
+    models.advanced = false
+}
+
+// ---------- 7. program names ----------
+{
+    const store = sandbox.store
+    check(store.name(0) == "Program 1", "default name")
+    store.setName(0, "  My:Robot!! car that is long  ")
+    check(store.name(0) == "MyRobot car that i", "name cleaned and cut to 18: '" + store.name(0) + "'")
+    store.setName(0, "")
+    check(store.name(0) == "Program 1", "empty name -> default again")
+    store.setName(2, "Dance party")
+    check(store.name(2) == "Dance party" && store.name(1) == "Program 2", "names are per program")
 }
 
 console.log(fails == 0 ? "ALL TESTS PASSED" : fails + " FAILURE(S)")

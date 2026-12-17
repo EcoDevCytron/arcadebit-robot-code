@@ -107,6 +107,31 @@ namespace tid {
     export const M_S5 = 104
     export const M_S8 = 107
 
+    // ---------- "my number" tiles (Advanced mode) ----------
+    // In a program image each is followed by one value byte. In memory
+    // (editor lists, robot rules) the value is kept above the id:
+    // id | value << 8, so `x & 0xff` is the tile and `x >> 8` its number.
+    export const M_POWER = 115     // motor power 0..100 %
+    export const M_TIME = 116      // time in tenths of a second, 1..250 (0.1 s .. 25 s)
+    export const M_ANGLE = 117     // servo angle 0..180 degrees
+
+    export function hasValue(id: number): boolean {
+        id = id & 0xff
+        return id >= M_POWER && id <= M_ANGLE
+    }
+    export function base(x: number): number { return x & 0xff }
+    export function valueOf(x: number): number { return x >> 8 }
+    export function withValue(id: number, v: number): number { return (id & 0xff) | (v << 8) }
+    export function minValue(id: number): number { return (id & 0xff) == M_TIME ? 1 : 0 }
+    export function maxValue(id: number): number {
+        id = id & 0xff
+        return id == M_POWER ? 100 : id == M_TIME ? 250 : 180
+    }
+    export function defaultValue(id: number): number {
+        id = id & 0xff
+        return id == M_POWER ? 60 : id == M_TIME ? 15 : 90
+    }
+
     /** servo tile -> channel 1..8, or 0 if it is not a servo channel tile */
     export function servoNum(id: number): number {
         if (id >= M_S1 && id <= M_S4) return id - M_S1 + 1
@@ -117,6 +142,8 @@ namespace tid {
     // ---------- program image ----------
     export const PROG_MAGIC = 0x5a  // 'Z'
     export const PROG_VERSION = 2   // v2: byte 2 = robot model (v1 had none = ZOOM:BIT)
+    export const PROG_VERSION_NUM = 3 // v3 = v2 + "my number" tiles, each followed by a value byte
+                                      // (the editor writes v3 only when a program uses them)
     export const NUM_PAGES = 5
     export const MAX_RULES = 12     // per page
     export const MAX_WHEN = 3       // sensor + 2 filters
@@ -175,6 +202,21 @@ namespace zproto {
     export const DISCOVER = 1   // arcade -> all     [t, 0000]
     export const HELLO = 2      // robot -> arcade   [t, target, rssi, state, name(5), board, model]
     export const IDENTIFY = 3   // arcade -> robot   [t, target]
+
+    // pairing with a passcode: the robot shows 4 digits on its LEDs,
+    // the student types them on the ARCADE:BIT. A robot only obeys
+    // ARCADE:BITs that typed its code (it remembers the last 4).
+    export const PAIR_REQ = 4    // arcade -> robot   [t, target]
+    export const PAIR_SHOW = 5   // robot -> arcade   [t, target]            code is on the LEDs
+    export const PAIR_CODE = 6   // arcade -> robot   [t, target, d0, d1, d2, d3]
+    export const PAIR_RES = 7    // robot -> arcade   [t, target, result]    PR_* below
+    export const NEED_PAIR = 8   // robot -> arcade   [t, target]            "type my passcode first"
+    export const PR_WRONG = 0
+    export const PR_OK = 1
+    export const PR_EXPIRED = 2  // no code showing (timed out): ask again
+    export const PR_LOCKED = 3   // too many wrong tries: ask again for a new code
+    export const PAIR_TRIES = 5
+    export const PAIR_MS = 60000 // a code is shown for 1 minute
 
     export const PROG_BEGIN = 16 // arcade -> robot  [t, target, xfer, lenLo, lenHi, sumLo, sumHi]
     export const PROG_CHUNK = 17 // arcade -> robot  [t, target, xfer, idx, data(<=12)]

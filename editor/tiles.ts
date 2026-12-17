@@ -26,6 +26,7 @@ namespace tiles {
     const G_SERVO = 13
     const G_ANGLE = 14
     const G_GRIP = 15
+    const G_MYTIME = 16      // "my time": one per rule, adds to the preset times
 
     export const TRASH = 127
 
@@ -42,18 +43,22 @@ namespace tiles {
         tid.F_LINE_LEFT, tid.F_LINE_CENTER, tid.F_LINE_RIGHT, tid.F_LINE_NONE, tid.F_LINE_ALL,
         tid.F_DARK, tid.F_BRIGHT,
         tid.F_R_UP, tid.F_R_DOWN, tid.F_R_LEFT, tid.F_R_RIGHT, tid.F_R_A, tid.F_R_B,
-        60, 61, 62, 63, 64,
-        tid.M_T_QUARTER, tid.M_T_1S, tid.M_T_5S,
+        60, 61, 62, 63, 64, tid.M_POWER,
+        tid.M_T_QUARTER, tid.M_T_1S, tid.M_T_5S, tid.M_TIME,
         tid.M_ON, tid.M_OFF, tid.M_TOGGLE, tid.M_LEFT, tid.M_RIGHT,
         73, 74, 75, 76, 77, 78, 79, 80,
         81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
         93, 94, 95, 96, tid.M_S5, tid.M_S5 + 1, tid.M_S5 + 2, tid.M_S8,
-        97, 98, 99, 100, 101,
+        97, 98, 99, 100, 101, tid.M_ANGLE,
         tid.M_OPEN, tid.M_CLOSE,
         110, 111, 112, 113, 114
     ]
 
     export function groupOf(id: number): number {
+        id = tid.base(id)
+        if (id == tid.M_POWER) return G_SPEED
+        if (id == tid.M_TIME) return G_MYTIME
+        if (id == tid.M_ANGLE) return G_ANGLE
         if (id >= tid.F_CM_10 && id <= tid.F_CLEAR) return G_DIST
         if (id >= tid.F_LINE_LEFT && id <= tid.F_LINE_ALL) return G_LINE
         if (id == tid.F_DARK || id == tid.F_BRIGHT) return G_LIGHT
@@ -81,7 +86,7 @@ namespace tiles {
             case tid.S_OBSTACLE: return [G_DIST, 1]
             case tid.S_LINE: return [G_LINE, 1]
             case tid.S_LIGHT: return [G_LIGHT, 1]
-            case tid.S_TIMER: return [G_TIME, 2]
+            case tid.S_TIMER: return [G_TIME, 2, G_MYTIME, 1]
             case tid.S_RADIO: return [G_NUM, 1]
             case tid.S_REMOTE: return [G_RBTN, 1]
             case tid.A_HEADLIGHT: return [G_ONOFF, 1, G_SIDE, 1]
@@ -92,7 +97,7 @@ namespace tiles {
             case tid.A_PAGE: return [G_NUM, 1]
             case tid.A_GRIP: return [G_GRIP, 1]
         }
-        if (isMotion(head)) return [G_SPEED, 1, G_TIME, 3]
+        if (isMotion(head)) return [G_SPEED, 1, G_TIME, 3, G_MYTIME, 1]
         return []
     }
 
@@ -115,6 +120,7 @@ namespace tiles {
                 const g = groupOf(o)
                 const max = maxFor(head, g)
                 if (max == 0 || !models.tileOk(o)) continue
+                if (tid.hasValue(o) && !models.advanced) continue      // Basic mode: presets only
                 let used = 0
                 for (let j = 1; j < list.length; j++)
                     if (j != slot && groupOf(list[j]) == g) used++
@@ -153,7 +159,35 @@ namespace tiles {
         return isWhen ? K_FILTER : K_MOD
     }
 
+    /** "2.5" from tenths of a second (no ".0") */
+    export function tenths(v: number): string {
+        const s = "" + Math.idiv(v, 10)
+        return v % 10 == 0 ? s : s + "." + (v % 10)
+    }
+
+    /** a placed "my number" tile, with its number */
+    export function valueName(x: number): string {
+        const v = tid.valueOf(x)
+        switch (tid.base(x)) {
+            case tid.M_POWER: return "power " + v + "%"
+            case tid.M_TIME: return tenths(v) + (v == 10 ? " second" : " seconds")
+            case tid.M_ANGLE: return v + " degrees"
+        }
+        return "?"
+    }
+
+    /** name in the tile picker ("my number" tiles have no number yet) */
+    export function pickName(id: number): string {
+        switch (id) {
+            case tid.M_POWER: return "my power: 0-100%"
+            case tid.M_TIME: return "my time: 0.1-25 s"
+            case tid.M_ANGLE: return "my angle: 0-180 deg"
+        }
+        return name(id)
+    }
+
     export function name(id: number): string {
+        if (tid.hasValue(id)) return valueName(id)
         switch (id) {
             case TRASH: return "remove"
             case tid.S_ALWAYS: return "always"

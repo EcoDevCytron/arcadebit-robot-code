@@ -16,8 +16,17 @@ namespace models {
     ]
 
     export let current = robots.ZOOMBIT
+    /** Advanced mode: the tile picker also offers "my number" tiles
+     *  (motor power %, any time, any servo angle) */
+    export let advanced = false
+
+    export function setAdvanced(on: boolean) {
+        advanced = on
+        settings.writeNumber("adv", on ? 1 : 0)
+    }
 
     export function init() {
+        advanced = settings.exists("adv") && settings.readNumber("adv") == 1
         if (settings.exists("model")) {
             const m = settings.readNumber("model")
             if (m >= 0 && m < robots.COUNT) current = m
@@ -53,6 +62,7 @@ namespace models {
 
     /** Does the current robot have the part this tile needs? */
     export function tileOk(id: number): boolean {
+        id = tid.base(id)
         const m = current
         if (id == tid.S_OBSTACLE || (id >= tid.F_CM_10 && id <= tid.F_CLEAR)) return robots.hasSonar(m)
         if (id == tid.S_LINE || (id >= tid.F_LINE_LEFT && id <= tid.F_LINE_ALL)) return robots.hasLine(m)

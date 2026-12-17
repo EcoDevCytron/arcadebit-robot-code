@@ -92,9 +92,9 @@ function download(name, text) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000)
 }
 
-// ROBOTCODE:1:<program no>:<robot type>:<image hex>:<checksum>
+// ROBOTCODE:1:<program no>:<robot type>:<image hex>:<checksum>[:<program name>]
 function handleLine(line, reply) {
-  const m = /^ROBOTCODE:1:(\\d+):(\\d+):([0-9a-fA-F]+):(\\d+)$/.exec(line.trim())
+  const m = /^ROBOTCODE:1:(\\d+):(\\d+):([0-9a-fA-F]+):(\\d+)(?::([A-Za-z0-9 _-]{0,18}))?$/.exec(line.trim())
   if (!m) return
   const bytes = []
   for (let i = 0; i < m[3].length; i += 2) bytes.push(parseInt(m[3].substr(i, 2), 16))
@@ -104,7 +104,8 @@ function handleLine(line, reply) {
   if (saved[key]) return
   saved[key] = true
   const type = TYPES[+m[2]] || "ROBOT"
-  const name = "RobotCode-" + type + "-P" + m[1] + "-" + stamp() + ".hex"
+  const prog = (m[5] || "").trim().replace(/ +/g, "-")
+  const name = "RobotCode-" + type + "-" + (prog || "P" + m[1]) + "-" + stamp() + ".hex"
   try {
     const out = RobotHex.patch(ROBOT_HEX, bytes)
     download(name, out.text)

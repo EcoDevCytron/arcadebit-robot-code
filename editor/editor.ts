@@ -70,6 +70,10 @@ class EditorScreen extends Screen {
     menu: string[]
     menuIdx: number
 
+    // "my number" dialog (Advanced mode): which tile, and its number
+    numId: number
+    numVal: number
+
     constructor(slot: number) {
         super()
         this.slot = slot
@@ -85,6 +89,8 @@ class EditorScreen extends Screen {
         this.pick = null
         this.ledRule = null
         this.menu = null
+        this.numId = -1
+        this.numVal = 0
     }
 
     enter() {
@@ -178,6 +184,7 @@ class EditorScreen extends Screen {
         if (this.pick) { this.pickKey(k); return }
         if (this.ledRule) { this.ledKey(k); return }
         if (this.menu) { this.menuKey(k); return }
+        if (this.numId >= 0) { this.numKey(k); return }
         if (k == K_UP) this.moveRow(-1)
         else if (k == K_DOWN) this.moveRow(1)
         else if (k == K_LEFT) {
@@ -240,7 +247,7 @@ class EditorScreen extends Screen {
                 this.pickSlot = b.idx
                 this.pickIdx = 0
                 if (b.idx < list.length) {
-                    const at = this.pick.indexOf(list[b.idx])
+                    const at = this.pick.indexOf(tid.base(list[b.idx]))
                     if (at >= 0) this.pickIdx = at
                 }
                 return
@@ -265,7 +272,8 @@ class EditorScreen extends Screen {
         else if (k == K_A) {
             const id = this.pick[this.pickIdx]
             this.pick = null
-            this.applyPick(id)
+            if (tid.hasValue(id)) this.openNumber(id)
+            else this.applyPick(id)
         }
     }
 
@@ -323,6 +331,59 @@ class EditorScreen extends Screen {
             }
         }
         this.col = Math.min(this.col, bs.length - 1)
+    }
+
+    // ---------------- "my number" dialog ----------------
+    openNumber(id: number) {
+        ui.select()
+        this.numId = id
+        this.numVal = tid.defaultValue(id)
+        // changing a number tile: start from its number
+        const r = this.ruleAt(this.row)
+        if (r) {
+            const list = this.pickWhen ? r.when : r.doo
+            if (this.pickSlot < list.length && tid.base(list[this.pickSlot]) == id) this.numVal = tid.valueOf(list[this.pickSlot])
+        }
+    }
+
+    numKey(k: number) {
+        const lo = tid.minValue(this.numId), hi = tid.maxValue(this.numId)
+        let v = this.numVal
+        if (k == K_UP) v++
+        else if (k == K_DOWN) v--
+        else if (k == K_RIGHT) v += 10
+        else if (k == K_LEFT) v -= 10
+        else if (k == K_B) { this.numId = -1; ui.back(); return }
+        else if (k == K_A) {
+            const id = tid.withValue(this.numId, this.numVal)
+            this.numId = -1
+            this.applyPick(id)
+            return
+        }
+        v = Math.max(lo, Math.min(hi, v))
+        if (v != this.numVal) { this.numVal = v; ui.click() }
+    }
+
+    numText(): string {
+        if (this.numId == tid.M_POWER) return this.numVal + " %"
+        if (this.numId == tid.M_TIME) return tiles.tenths(this.numVal) + " s"
+        return this.numVal + " deg"
+    }
+
+    drawNumber(t: Image) {
+        const x0 = 18, y0 = 28, w = 124, h = 64
+        ui.panel(t, x0, y0, w, h, 1, ui.C_BLUE)
+        const title = this.numId == tid.M_POWER ? "Motor power" : this.numId == tid.M_TIME ? "Time" : "Servo angle"
+        t.print(title, x0 + 6, y0 + 4, ui.C_BLUE, image.font8)
+        t.drawTransparentImage(icons.any(tid.withValue(this.numId, this.numVal), this.pickWhen ? tiles.K_FILTER : tiles.K_MOD), x0 + w - 22, y0 + 4)
+        const s = this.numText()
+        t.print(s, 80 - s.length * 6, y0 + 20, ui.C_INK, ui.BIG)
+        // where the number sits between its smallest and biggest value
+        const lo = tid.minValue(this.numId), hi = tid.maxValue(this.numId)
+        t.fillRect(x0 + 8, y0 + 41, w - 16, 3, ui.C_LINE)
+        t.fillRect(x0 + 8, y0 + 41, Math.idiv((this.numVal - lo) * (w - 16), hi - lo), 3, ui.C_ORANGE)
+        const hint = this.numId == tid.M_TIME ? "up/dn 0.1s  l/r 1s" : "up/dn 1   l/r 10"
+        t.print(hint, 80 - hint.length * 3, y0 + 50, ui.C_DARKBLUE, image.font8)
     }
 
     // ---------------- LED drawing grid ----------------
@@ -385,7 +446,8 @@ class EditorScreen extends Screen {
 
     // ---------------- drawing ----------------
     tooltip(): string {
-        if (this.pick) return tiles.name(this.pick[this.pickIdx])
+        if (this.pick) return tiles.pickName(this.pick[this.pickIdx])
+        if (this.numId >= 0) return "A: OK   B: cancel"
         if (this.ledRule) return "A: LED on/off   B: done"
         if (this.menu) return "A: choose   B: cancel"
         if (control.millis() < this.toastUntil) return this.toast
@@ -460,13 +522,13 @@ class EditorScreen extends Screen {
             const when = r ? r.when : []
             const doo = r ? r.doo : []
             for (let i = 0; i < when.length; i++) {
-                t.drawTransparentImage(icons.tile(when[i], i == 0 ? tiles.K_SENSOR : tiles.K_FILTER), WX + i * 17, y)
+                t.drawTransparentImage(icons.any(when[i], i == 0 ? tiles.K_SENSOR : tiles.K_FILTER), WX + i * 17, y)
                 if (!models.tileOk(when[i])) this.cross(t, WX + i * 17, y)
             }
             if (tiles.canAppend(when, true)) this.drawSlot(t, WX + when.length * 17, y)
             let x = DX
             for (let i = 0; i < doo.length; i++) {
-                t.drawTransparentImage(icons.tile(doo[i], i == 0 ? tiles.K_ACT : tiles.K_MOD), x, y)
+                t.drawTransparentImage(icons.any(doo[i], i == 0 ? tiles.K_ACT : tiles.K_MOD), x, y)
                 if (!models.tileOk(doo[i])) this.cross(t, x, y)
                 x += 17
                 if (i == 0 && doo[0] == tid.A_SHOW) {
@@ -481,7 +543,7 @@ class EditorScreen extends Screen {
         if (this.scroll + visRows() < n) t.fillRect(2, ROW_Y + visRows() * ROW_H - 4, 3, 2, ui.C_ORANGE)
 
         // cursor
-        if (!this.pick && !this.ledRule && !this.menu) {
+        if (!this.pick && !this.ledRule && !this.menu && this.numId < 0) {
             const b = this.focused()
             if (this.row < 0) ui.cursor(t, b.x, 2, b.w, 12)
             else ui.cursor(t, b.x, this.rowY(this.row), b.w, 16)
@@ -490,6 +552,7 @@ class EditorScreen extends Screen {
         if (this.pick) this.drawPicker(t)
         if (this.ledRule) this.drawLeds(t)
         if (this.menu) this.drawMenu(t)
+        if (this.numId >= 0) this.drawNumber(t)
 
         ui.footer(t, this.tooltip())
     }

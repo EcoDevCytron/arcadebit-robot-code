@@ -9,6 +9,9 @@
 //  Robot buttons when no program is running:
 //    A      run the saved program
 //    B      show this robot's name
+//  Pairing: the ARCADE:BIT asks, the robot shows a 4-digit passcode
+//  on its LEDs, the student types it in. The robot only obeys
+//  ARCADE:BITs that typed its passcode (it remembers the last 4).
 //  While a program runs:
 //    A+B    stop
 //  The last program is kept in flash, so it survives power-off.
@@ -17,6 +20,8 @@
 const ME = control.deviceSerialNumber()
 const NAME = control.deviceName()
 const PROG_KEY = "prog"
+const TRUST_KEY = "trust"
+const NAME_SPEED = 160      // ms per column when the name scrolls (slow enough to read)
 
 let state = zproto.ST_IDLE
 let controller = 0          // serial of the ARCADE:BIT talking to us
@@ -25,6 +30,110 @@ let lastXfer = -10000
 let lastDrive = 0
 let driveHorn = false
 let busyIcon = false        // identify / name animation owns the display
+
+// ---------- pairing passcode ----------
+let trusted: number[] = []  // ARCADE:BITs that typed our passcode, oldest first
+let pairWho = 0             // ARCADE:BIT we are showing a passcode to
+let pairCode: number[] = []
+let pairUntil = 0
+let pairTries = 0
+let pairOkWho = 0           // last ARCADE:BIT that typed the right code ...
+let pairOkCode = ""         // ... and that code (if our answer got lost it asks again)
+let lastNeed = -10000
+
+function loadTrust() {
+    trusted = []
+    if (!settings.exists(TRUST_KEY)) return
+    const b = settings.readBuffer(TRUST_KEY)
+    for (let i = 0; i + 4 <= b.length; i += 4) trusted.push(b.getNumber(NumberFormat.Int32LE, i))
+}
+
+function trust(who: number) {
+    // newest last, at most 4
+    const keep: number[] = []
+    for (let i = 0; i < trusted.length; i++) if (trusted[i] != who) keep.push(trusted[i])
+    keep.push(who)
+    while (keep.length > 4) keep.shift()
+    trusted = keep
+    const b = pins.createBuffer(trusted.length * 4)
+    for (let i = 0; i < trusted.length; i++) b.setNumber(NumberFormat.Int32LE, i * 4, trusted[i])
+    settings.writeBuffer(TRUST_KEY, b)
+}
+
+function isTrusted(who: number): boolean {
+    return trusted.indexOf(who) >= 0
+}
+
+function pairing(): boolean {
+    return pairUntil != 0 && control.millis() < pairUntil
+}
+
+function codeString(): string {
+    let s = ""
+    for (let i = 0; i < pairCode.length; i++) s += pairCode[i]
+    return s
+}
+
+function startPairing(who: number) {
+    if (!pairing() || pairWho != who) {
+        // a fresh code (asking again while it shows keeps the same code)
+        pairCode = []
+        for (let i = 0; i < 4; i++) pairCode.push(Math.randomRange(0, 9))
+        pairTries = 0
+        control.runInParallel(function () { music.playTone(1319, 120) })
+    }
+    pairWho = who
+    pairUntil = control.millis() + zproto.PAIR_MS
+}
+
+function endPairing() {
+    pairUntil = 0
+    pairWho = 0
+    engine.ledsHeld = false
+}
+
+function pairReply(who: number, res: number) {
+    const b = header(zproto.PAIR_RES, who, 6)
+    b[5] = res
+    send(b)
+}
+
+function checkCode(who: number, b: Buffer) {
+    if (b.length < 9) return
+    let typed = ""
+    for (let i = 0; i < 4; i++) typed += b[5 + i]
+    if (who == pairOkWho && typed == pairOkCode && isTrusted(who)) {   // our OK got lost
+        pairReply(who, zproto.PR_OK)
+        return
+    }
+    if (!pairing() || pairWho != who) {
+        pairReply(who, zproto.PR_EXPIRED)
+        return
+    }
+    if (typed == codeString()) {
+        trust(who)
+        pairOkWho = who
+        pairOkCode = typed
+        endPairing()
+        controller = who
+        lastContact = control.millis()
+        pairReply(who, zproto.PR_OK)
+        identify()
+        return
+    }
+    pairTries++
+    if (pairTries >= zproto.PAIR_TRIES) {
+        endPairing()
+        pairReply(who, zproto.PR_LOCKED)
+    } else pairReply(who, zproto.PR_WRONG)
+}
+
+/** an ARCADE:BIT that has not typed our passcode is talking to us */
+function needPair(who: number) {
+    if (control.millis() - lastNeed < 300) return
+    lastNeed = control.millis()
+    send(header(zproto.NEED_PAIR, who, 5))
+}
 
 // ---------- incoming program ----------
 let xferId = -1
@@ -103,10 +212,10 @@ function identify() {
 }
 
 function showName() {
-    if (busyIcon) return
+    if (busyIcon || pairing()) return
     busyIcon = true
     control.runInParallel(function () {
-        basic.showString(NAME, 90)
+        basic.showString(NAME, NAME_SPEED)
         busyIcon = false
         showStateIcon()
     })
@@ -142,6 +251,19 @@ radio.onReceivedBuffer(function (b: Buffer) {
         return
     }
     if (b.length < 5 || b.getNumber(NumberFormat.Int32LE, 1) != ME) return
+    if (t == zproto.PAIR_REQ) {
+        startPairing(sender)
+        send(header(zproto.PAIR_SHOW, sender, 5))
+        return
+    }
+    if (t == zproto.PAIR_CODE) {
+        checkCode(sender, b)
+        return
+    }
+    if (t != zproto.IDENTIFY && !isTrusted(sender)) {
+        needPair(sender)     // a stranger: it must type our passcode first
+        return
+    }
     controller = sender
     lastContact = control.millis()
 
@@ -295,6 +417,7 @@ function builtInProgram(): Buffer {
 
 // ---------- start up ----------
 hw.detect()                     // which driver board is this robot built on?
+loadTrust()
 const built = builtInProgram()
 if (built) {
     const sig = (EMBED[18] | (EMBED[19] << 8)) * 65536 + built.length
@@ -311,7 +434,7 @@ if (savedModel >= 0 && hw.fits(savedModel) && engine.load(saved)) {
 } else hw.setModel(hw.defaultModel())
 hw.init()
 music.setVolume(160)
-basic.showString(NAME, 80)      // so students know which robot is theirs
+basic.showString(NAME, NAME_SPEED)  // so students know which robot is theirs
 showStateIcon()
 
 // rule engine: 50 times a second
@@ -319,6 +442,45 @@ control.inBackground(function () {
     while (true) {
         engine.tick()     // when not running this just empties the event latches
         basic.pause(20)
+    }
+})
+
+// pairing passcode on the LEDs: one digit at a time, over and over
+let pairShowing = false
+control.inBackground(function () {
+    while (true) {
+        if (pairing()) {
+            pairShowing = true
+            engine.ledsHeld = true            // the program may not draw over the code
+            const code = pairCode
+            for (let i = 0; i < code.length && pairing(); i++) {
+                basic.showNumber(code[i])
+                basic.pause(700)
+                if (!pairing()) break
+                basic.clearScreen()
+                basic.pause(200)
+            }
+            if (pairing()) {
+                // a short line between the rounds, so the first digit is easy to spot
+                basic.clearScreen()
+                for (let x = 1; x < 4; x++) led.plot(x, 2)
+                basic.pause(700)
+                basic.clearScreen()
+                basic.pause(300)
+            }
+        } else {
+            if (pairShowing) {
+                pairShowing = false
+                if (pairUntil != 0) endPairing()   // timed out
+                engine.ledsHeld = false
+                engine.forgetLeds()
+                if (!busyIcon) {
+                    basic.clearScreen()
+                    showStateIcon()
+                }
+            }
+            basic.pause(100)
+        }
     }
 })
 

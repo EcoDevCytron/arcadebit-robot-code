@@ -112,7 +112,7 @@ function makeRobot(serial, name, board, fixMain) {
         control: { createBuffer: mkBuf, millis: () => clock, deviceSerialNumber: () => serial, deviceName: () => name,
             runInParallel: f => f(), inBackground: noop, waitMicros: noop },
         pins: { createBuffer: mkBuf },
-        basic: { pause(ms) { clock += ms }, showString: noop },
+        basic: { pause(ms) { clock += ms }, showString: noop, showNumber: noop, clearScreen: noop },
         led: { plot: noop, unplot: noop },
         input: { onButtonPressed: noop, onLogoEvent: noop, onGesture: noop, onSound: noop, lightLevel: () => 100 },
         music: { setVolume: noop, playTone: noop },
@@ -120,7 +120,7 @@ function makeRobot(serial, name, board, fixMain) {
         Button: {}, TouchButtonEvent: {}, Gesture: {}, DetectedSound: {}
     })
     load(robot, "shared/ids.ts"); load(robot, "robot/engine.ts")
-    load(robot, "robot/main.ts", s => (fixMain ? fixMain(s) : s) + "\nthis.__state = () => state; this.__ctl = () => controller;")
+    load(robot, "robot/main.ts", s => (fixMain ? fixMain(s) : s) + "\nthis.__state = () => state; this.__ctl = () => controller; this.__code = () => pairCode; this.__trusted = () => trusted; this.__pairing = () => pairing();")
     return { ctx: robot, hw, radio: r }
 }
 const R1 = makeRobot(777, "zuvov", 1)     // REKA:BIT robot (ZOOM:BIT)
@@ -138,7 +138,43 @@ const z = link.found.find(f => f.name == "zuvov")
 check(z && z.serial == 777 && z.rssi == 48 && z.state == zproto.ST_IDLE, "HELLO carries name, serial, rssi, state")
 check(z.board == 1 && link.found.find(f => f.name == "gatep").board == 2, "HELLO carries the driver board")
 check(R2.hw.model == 4, "MOTION:BIT robot with no program starts as a MOTION:BIT robot")
+
+// 1b. pairing with a passcode
+link.pair(z)            // remembered from before, but the robot has never seen our passcode
+check(!link.sendProgram(arcade.samples.make(0).serialize(true)) && link.lastError == link.PAIR_AGAIN && link.needPair,
+    "robot refuses an ARCADE:BIT that has not typed its passcode: " + link.lastError)
+check(!R1.ctx.engine.hasProgram(), "... and loads nothing")
+link.drive(80, 80, 0)
+check(R1.hw.l == 0, "... and does not drive for it")
+check(arcade.link.sendPasscode(777, [1, 2, 3, 4]) == zproto.PR_EXPIRED, "a code before asking for one: expired")
+check(link.askPasscode(777), "robot answers: passcode is on its LEDs")
+check(R1.ctx.__pairing() && R1.ctx.__code().length == 4, "robot shows a 4-digit code (" + R1.ctx.__code().join("") + ")")
+check(!R2.ctx.__pairing(), "the other robot shows nothing")
+const code = R1.ctx.__code().slice()
+const wrong = code.map(d => (d + 1) % 10)
+check(link.sendPasscode(777, wrong) == zproto.PR_WRONG, "wrong code: try again")
+check(link.askPasscode(777) && JSON.stringify(R1.ctx.__code()) == JSON.stringify(code), "asking again keeps the same code")
+check(link.sendPasscode(888, code) == zproto.PR_EXPIRED, "the code is only for robot it was shown on")
+check(link.sendPasscode(777, code) == zproto.PR_OK, "right code: paired")
+check(!R1.ctx.__pairing() && R1.ctx.__trusted().indexOf(1111) >= 0, "robot trusts this ARCADE:BIT, stops showing the code")
+check(R1.ctx.settings.m.trust && R1.ctx.settings.m.trust.length == 4, "robot keeps the trust list in flash")
+check(link.sendPasscode(777, code) == zproto.PR_OK, "the same code again (our OK got lost) is still OK")
 link.pair(z)
+check(!link.needPair, "pair() clears the pair-again warning")
+// too many wrong tries
+check(link.askPasscode(888), "ask robot 2 for a code")
+let res = -9
+for (let i = 0; i < zproto.PAIR_TRIES; i++) res = link.sendPasscode(888, R2.ctx.__code().map(d => (d + 5) % 10))
+check(res == zproto.PR_LOCKED && !R2.ctx.__pairing(), "5 wrong tries: locked, code gone")
+check(link.sendPasscode(888, [0, 0, 0, 0]) == zproto.PR_EXPIRED, "after that the robot wants a new request")
+// a code times out
+check(link.askPasscode(888), "ask robot 2 again")
+clock += zproto.PAIR_MS + 10
+check(!R2.ctx.__pairing() && link.sendPasscode(888, R2.ctx.__code()) == zproto.PR_EXPIRED, "a code is good for 1 minute")
+// lost packets while pairing
+bus.loss = 0.4
+check(link.askPasscode(888) && link.sendPasscode(888, R2.ctx.__code()) == zproto.PR_OK, "pairing works with 40% packet loss")
+bus.loss = 0
 
 // 2. send a sample program
 let img = arcade.samples.make(3).serialize(true)
@@ -147,6 +183,29 @@ check(R1.ctx.engine.pages.length == 5 && R1.ctx.engine.pages[0].length == 5, "ro
 check(R1.ctx.__state() == zproto.ST_RUNNING, "robot runs the program right away")
 check(R1.ctx.settings.m.prog && R1.ctx.settings.m.prog.length == img.length, "robot saved the program to flash")
 check(!R2.ctx.engine.hasProgram(), "the other robot ignored it")
+
+// 2b. "my number" tiles over the radio (version 3 image)
+{
+    const V = tid.withValue
+    const p = new arcade.Program()
+    p.pages[0].push(new arcade.ERule([], [tid.A_FORWARD, V(tid.M_POWER, 40)], 0))
+    const im = p.serialize(true)
+    check(im[1] == tid.PROG_VERSION_NUM && link.sendProgram(im), "version 3 program arrives: " + link.lastError)
+    R1.ctx.engine.tick()
+    check(R1.hw.l == 102 && R1.hw.r == 102, "robot drives at power 40% (" + R1.hw.l + ")")
+    // the biggest program with number tiles still fits the radio and the save-to-laptop slot
+    const big = new arcade.Program()
+    for (let pg = 0; pg < 5; pg++) for (let j = 0; j < 12; j++)
+        big.pages[pg].push(new arcade.ERule([tid.S_TIMER, V(tid.M_TIME, 250), tid.M_T_5S],
+            [tid.A_FORWARD, V(tid.M_POWER, 100), V(tid.M_TIME, 250), tid.M_T_1S, tid.M_T_1S], 0))
+    const bim = big.serialize(true)
+    const H = require(path.resolve(root, "tools/hexpatch.js"))
+    check(bim.length <= H.CAPACITY, "biggest number program " + bim.length + " B fits the " + H.CAPACITY + " B slot")
+    bus.loss = 0.3
+    check(link.sendProgram(bim), "and goes over a lossy radio: " + link.lastError)
+    bus.loss = 0
+    check(R1.ctx.engine.pages[4][11].mods.length == 4 && R1.ctx.engine.durationOf(R1.ctx.engine.pages[4][11].mods) == 27000, "every number intact")
+}
 
 // 3. lossy radio, largest program
 bus.loss = 0.3

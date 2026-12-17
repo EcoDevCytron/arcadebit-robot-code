@@ -99,31 +99,64 @@ namespace ui {
         } else t.print(s, x + 6, y, C_INK, image.font8)
     }
 
-    /** a friendly robot (about 28 x 40) */
+    /** a ZOOM:BIT robot, front view (34 x 50): orange cardboard head on
+     *  its servo with ears and two round ultrasonic "eyes", blue body,
+     *  black wheels, orange bumper with headlights and a name plate */
     export function robot(t: Image, x: number, y: number) {
-        t.drawLine(x + 14, y + 2, x + 14, y + 6, C_INK)              // antenna
-        t.fillCircle(x + 14, y + 2, 2, C_ORANGE)
-        t.fillRect(x + 1, y + 10, 3, 6, C_ORANGE)                     // ears
-        t.fillRect(x + 24, y + 10, 3, 6, C_ORANGE)
-        panel(t, x + 3, y + 6, 22, 15, C_BLUE, C_INK)                 // head
-        panel(t, x + 6, y + 9, 16, 9, 1, -1)                          // face
-        t.fillRect(x + 9, y + 11, 3, 3, C_INK)                        // eyes
-        t.fillRect(x + 16, y + 11, 3, 3, C_INK)
-        t.drawLine(x + 11, y + 16, x + 16, y + 16, C_INK)             // smile
-        t.setPixel(x + 10, y + 15, C_INK)
-        t.setPixel(x + 17, y + 15, C_INK)
-        t.fillRect(x + 12, y + 21, 4, 2, C_INK)                       // neck
-        t.fillRect(x, y + 25, 3, 9, C_DARKBLUE)                       // arms
-        t.fillRect(x + 25, y + 25, 3, 9, C_DARKBLUE)
-        panel(t, x + 3, y + 23, 22, 13, C_BLUE, C_INK)                // body
-        panel(t, x + 7, y + 26, 14, 6, 1, -1)                         // chest lights
-        t.fillRect(x + 9, y + 28, 2, 2, 2)
-        t.fillRect(x + 13, y + 28, 2, 2, 5)
-        t.fillRect(x + 17, y + 28, 2, 2, 7)
-        t.fillCircle(x + 8, y + 37, 3, C_INK)                         // wheels
-        t.fillCircle(x + 20, y + 37, 3, C_INK)
-        t.setPixel(x + 8, y + 37, C_LINE)
-        t.setPixel(x + 20, y + 37, C_LINE)
+        // ears
+        t.fillRect(x + 9, y + 1, 3, 4, C_ORANGE)
+        t.fillRect(x + 23, y + 1, 3, 4, C_ORANGE)
+        t.drawLine(x + 9, y + 1, x + 9, y + 4, C_INK)
+        t.drawLine(x + 11, y, x + 11, y + 4, C_INK)
+        t.setPixel(x + 10, y, C_INK)
+        t.drawLine(x + 23, y + 1, x + 23, y + 4, C_INK)
+        t.drawLine(x + 25, y, x + 25, y + 4, C_INK)
+        t.setPixel(x + 24, y, C_INK)
+        // head
+        panel(t, x + 4, y + 4, 27, 19, C_ORANGE, C_INK)
+        // ultrasonic eyes: silver rings, dark middles, a shine
+        for (let i = 0; i < 2; i++) {
+            const ex = x + 11 + i * 13, ey = y + 12
+            t.fillCircle(ex, ey, 5, C_INK)
+            t.fillCircle(ex, ey, 4, C_LINE)
+            t.fillCircle(ex, ey, 2, C_INK)
+            t.setPixel(ex - 1, ey - 1, 1)
+        }
+        // cheeks and smile
+        t.fillRect(x + 6, y + 18, 2, 1, 2)
+        t.fillRect(x + 27, y + 18, 2, 1, 2)
+        t.drawLine(x + 15, y + 18, x + 16, y + 19, C_INK)
+        t.drawLine(x + 17, y + 20, x + 18, y + 20, C_INK)
+        t.drawLine(x + 19, y + 19, x + 20, y + 18, C_INK)
+        t.setPixel(x + 17, y + 19, 2)
+        t.setPixel(x + 18, y + 19, 2)
+        // servo neck
+        t.fillRect(x + 14, y + 23, 7, 3, C_LINE)
+        t.drawRect(x + 14, y + 23, 7, 3, C_INK)
+        // wheels behind the body
+        panel(t, x, y + 28, 6, 18, C_INK, -1)
+        panel(t, x + 29, y + 28, 6, 18, C_INK, -1)
+        for (let j = 0; j < 4; j++) {
+            t.setPixel(x + 2, y + 31 + j * 4, C_DARKBLUE)
+            t.setPixel(x + 32, y + 31 + j * 4, C_DARKBLUE)
+        }
+        // blue body
+        panel(t, x + 3, y + 25, 29, 12, C_BLUE, C_INK)
+        t.drawLine(x + 5, y + 27, x + 29, y + 27, C_DARKBLUE)
+        // orange bumper
+        panel(t, x + 2, y + 35, 31, 14, C_ORANGE, C_INK)
+        // headlights
+        for (let i = 0; i < 2; i++) {
+            const hx = x + 7 + i * 21
+            t.fillCircle(hx, y + 40, 2, 1)
+            t.drawCircle(hx, y + 40, 2, C_INK)
+        }
+        // grille
+        for (let j = 0; j < 3; j++) t.drawLine(x + 12, y + 38 + j * 2, x + 22, y + 38 + j * 2, C_DARKBLUE)
+        // ZOOM:BIT name plate
+        t.fillRect(x + 11, y + 44, 13, 4, 1)
+        t.drawRect(x + 11, y + 44, 13, 4, C_INK)
+        for (let j = 0; j < 9; j++) if (j != 4) t.setPixel(x + 13 + j, y + 45 + (j & 1), C_INK)
     }
 
     export function wrap(text: string, maxChars: number): string[] {
@@ -162,6 +195,7 @@ namespace mleds {
     export const CROSS = "#...#" + ".#.#." + "..#.." + ".#.#." + "#...#"
     export const PLAY = ".#..." + ".##.." + ".###." + ".##.." + ".#..."
     export const CAR = "....." + ".###." + "#####" + ".#.#." + "....."
+    export const KEY = ".###." + ".#.#." + ".###." + "..#.." + "..##."
     let ok = false
 
     export function show(p: string) {
