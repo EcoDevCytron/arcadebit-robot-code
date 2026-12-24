@@ -1,5 +1,5 @@
 // Logic test for ZoomCode: editor grammar + serializer  <->  robot parser + rule engine.
-// Usage: node test_logic.js <ArcadeBit_ZoomCode dir> <path to typescript.js>
+// Usage: node test_logic.js <ArcadeBit_RobotCode dir> <path to typescript.js>
 const fs = require("fs"), path = require("path"), vm = require("vm")
 const root = process.argv[2]
 const ts = require(require("path").resolve(process.argv[3]))

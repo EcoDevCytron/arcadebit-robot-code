@@ -1,5 +1,5 @@
 // "Save to laptop": the patcher used by RobotCode-Save.html, run on the real RobotCode-ROBOT.hex.
-// Usage: node test_save.js <ArcadeBit_ZoomCode dir>
+// Usage: node test_save.js <ArcadeBit_RobotCode dir>
 const fs = require("fs"), path = require("path")
 const root = process.argv[2]
 const H = require(path.resolve(root, "tools/hexpatch.js"))

@@ -279,7 +279,7 @@ cd editor && npm run build     # -> RobotCode-ARCADEBIT.hex
 cd robot  && npm run build     # -> RobotCode-ROBOT.hex, then RobotCode-Save.html
 ```
 
-* `editor/node_modules` is a link to `../ArcadeBit_Retro_Arcade/node_modules`, the shared Arcade toolchain. Run
+* `editor/node_modules` is a link to the shared Arcade toolchain in `ArcadeBit_Retro_Arcade/node_modules`. Run
   `npx pxt install` in `editor/` once after adding a dependency (the editor now uses `serial`).
 * The robot uses its own `pxt-microbit` toolchain. Run `PUPPETEER_SKIP_DOWNLOAD=1 npm install` if you reinstall it.
 * C++ parts are compiled by the MakeCode cloud build service, so building needs internet.

@@ -1,6 +1,6 @@
 // End-to-end radio protocol test: editor link.ts  <->  robot main.ts + engine.ts
 // over a simulated radio that can drop or corrupt packets.
-// Usage: node test_radio.js <ArcadeBit_ZoomCode dir> <typescript.js>
+// Usage: node test_radio.js <ArcadeBit_RobotCode dir> <typescript.js>
 const fs = require("fs"), path = require("path"), vm = require("vm")
 const root = process.argv[2]
 const ts = require(require("path").resolve(process.argv[3]))

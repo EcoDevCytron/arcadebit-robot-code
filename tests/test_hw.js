@@ -1,6 +1,6 @@
 // Hardware-layer test: runs the real robot/hw.ts against a fake I2C bus and fake pins,
 // once per driver board, and checks the exact bytes / pin values the robot would send.
-// Usage: node test_hw.js <ArcadeBit_ZoomCode dir> <path to typescript.js>
+// Usage: node test_hw.js <ArcadeBit_RobotCode dir> <path to typescript.js>
 const fs = require("fs"), path = require("path"), vm = require("vm")
 const root = process.argv[2]
 const ts = require(path.resolve(process.argv[3]))
