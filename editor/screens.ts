@@ -5,7 +5,7 @@
 
 // ---------------- simple list helpers ----------------
 function drawList(t: Image, items: string[], sel: number, y0: number, step: number, w: number = 148) {
-    for (let i = 0; i < items.length; i++) ui.listItem(t, items[i], 6, y0 + i * step, w, i == sel, step < 10)
+    for (let i = 0; i < items.length; i++) ui.listItem(t, items[i], 6, y0 + i * step, w, i == sel)
 }
 
 function listKey(k: number, sel: number, n: number): number {
@@ -18,9 +18,16 @@ function listKey(k: number, sel: number, n: number): number {
 function drawPrograms(t: Image, sel: number, y0: number, step: number, counts: number[]) {
     for (let i = 0; i < store.SLOTS; i++) {
         const y = y0 + i * step
-        ui.listItem(t, store.name(i), 6, y, 148, i == sel)
+        // the rule count sits on the same line, at the right end of the row;
+        // a long name is shortened so it stops before the count
         const n = counts[i]
-        t.print(n == 0 ? "empty" : n + (n == 1 ? " rule" : " rules"), 12, y + 10, ui.C_DARKBLUE, image.font5)
+        const s = n == 0 ? "empty" : n + (n == 1 ? " rule" : " rules")
+        const cx = 6 + 148 - 5 - s.length * 6
+        let nm = store.name(i)
+        const maxc = Math.idiv(cx - 4 - 12, 6)
+        if (nm.length > maxc) nm = nm.substr(0, maxc - 1) + "."
+        ui.listItem(t, nm, 6, y, 148, i == sel)
+        t.print(s, cx, y, i == sel ? 1 : ui.C_DARKBLUE, image.font8)
     }
 }
 
@@ -60,6 +67,9 @@ class StartScreen extends Screen {
 }
 
 // =====================================================================
+// home-screen doodles: [doodle, x, y, ...] (doodles in ui.ts: chip, pad, sonar, zoom, micro:bit, wifi, ram, led, face)
+const HOME_DOODLES = [6, 62, 40, 5, 92, 38, 8, 143, 24, 7, 153, 62, 1, 60, 99, 3, 88, 96, 2, 122, 100]
+
 class HomeScreen extends Screen {
     sel: number
     constructor() {
@@ -90,11 +100,15 @@ class HomeScreen extends Screen {
         else ui.go(new HelpScreen(this))
     }
     draw(t: Image) {
-        t.fill(ui.C_BG)
-        ui.homeHeader(t, "ROBOT:CODE", "CODE YOUR ROBOT")
-        ui.robot(t, 123, 34)
-        drawList(t, this.items(), this.sel, ui.HOME_TOP, ui.homeStep(10), 116)
-        ui.copyright(t)
+        ui.homeBackground(t, HOME_DOODLES)
+        t.fillRect(0, 0, 160, 21, ui.C_BLUE)
+        t.fillRect(0, 21, 160, 2, ui.C_ORANGE)
+        t.print("ROBOT:CODE", 21, 3, ui.C_DARKBLUE, ui.BIG)
+        t.print("ROBOT:CODE", 20, 2, 1, ui.BIG)
+        ui.robot(t, 109, ((screen.height + 13) >> 1) - 30)
+        const items = this.items()
+        const step = Math.min(12, Math.idiv(screen.height - 10 - 1 - 9 - 28, items.length - 1))
+        for (let i = 0; i < items.length; i++) ui.menuItem(t, items[i], 3, 28 + i * step, i == this.sel)
         if (this.sel == 5) ui.footer(t, models.advanced ? "A: back to Basic" : "A: Advanced (own numbers)")
         else ui.footer(t, "A: select")
     }
@@ -163,7 +177,7 @@ class SlotScreen extends Screen {
     draw(t: Image) {
         t.fill(ui.C_BG)
         ui.header(t, "My programs (" + models.name() + ")")
-        drawPrograms(t, this.sel, 26, 22, this.counts)
+        drawPrograms(t, this.sel, 28, 16, this.counts)
         t.print("RIGHT: rename", 6, 94, ui.C_DARKBLUE, image.font8)
         ui.footer(t, "A: edit      B: back")
     }
