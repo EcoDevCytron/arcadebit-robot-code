@@ -39,19 +39,23 @@ function printLines(t: Image, lines: string[], x: number, y: number, step: numbe
 // Start page: Cytron Education logo + copyright
 class StartScreen extends Screen {
     t0: number
-    constructor() {
+    stay: boolean
+    /** stay: reached with B, so it waits for A instead of moving on by itself */
+    constructor(stay?: boolean) {
         super()
         this.t0 = 0
+        this.stay = !!stay
     }
+    homeOk(): boolean { return false }
     enter() {
         this.t0 = control.millis()
         mleds.show(mleds.R)
     }
     update() {
-        if (control.millis() - this.t0 > 6000) ui.go(new HomeScreen())
+        if (!this.stay && control.millis() - this.t0 > 6000) ui.go(new HomeScreen())
     }
     key(k: number) {
-        if (k == K_A || k == K_B) { ui.select(); ui.go(new HomeScreen()) }
+        if (k == K_A) { ui.select(); ui.go(new HomeScreen()) }
     }
     draw(t: Image) {
         t.fill(ui.C_BG)
@@ -88,6 +92,7 @@ class HomeScreen extends Screen {
             ui.click()
             return
         }
+        if (k == K_B) { ui.toStart(); return }
         if (k != K_A) return
         ui.select()
         if (this.sel == 5) models.setAdvanced(!models.advanced)
@@ -110,7 +115,7 @@ class HomeScreen extends Screen {
         const step = Math.min(12, Math.idiv(screen.height - 10 - 1 - 9 - 28, items.length - 1))
         for (let i = 0; i < items.length; i++) ui.menuItem(t, items[i], 3, 28 + i * step, i == this.sel)
         if (this.sel == 5) ui.footer(t, models.advanced ? "A: back to Basic" : "A: Advanced (own numbers)")
-        else ui.footer(t, "A: select")
+        else ui.footer(t, "A: select   B: title")
     }
 }
 
@@ -126,7 +131,7 @@ class ModelScreen extends Screen {
     }
     key(k: number) {
         this.sel = listKey(k, this.sel, robots.COUNT)
-        if (k == K_B) { ui.back(); ui.go(this.back) }
+        if (k == K_B) ui.toStart()
         else if (k == K_A) {
             models.set(this.sel)
             ui.success()
@@ -164,7 +169,7 @@ class SlotScreen extends Screen {
     }
     key(k: number) {
         this.sel = listKey(k, this.sel, store.SLOTS)
-        if (k == K_B) { ui.back(); ui.go(new HomeScreen()) }
+        if (k == K_B) ui.toStart()
         else if (k == K_A) {
             ui.select()
             store.setLastSlot(this.sel)
@@ -210,7 +215,7 @@ class SamplesScreen extends Screen {
             return
         }
         this.sel = listKey(k, this.sel, samples.list().length)
-        if (k == K_B) { ui.back(); ui.go(new HomeScreen()) }
+        if (k == K_B) ui.toStart()
         else if (k == K_A) { ui.select(); this.choosing = true }
     }
     draw(t: Image) {
@@ -268,6 +273,7 @@ class ConnectScreen extends Screen {
         link.found = []
         mleds.show(mleds.CAR)
     }
+    homeOk(): boolean { return !this.switchedAt && this.phase != 1 && this.phase != 3 }
     sorted(): FoundRobot[] {
         const a = link.found.slice(0)
         a.sort(function (x: FoundRobot, y: FoundRobot) { return x.rssi - y.rssi })
@@ -354,7 +360,7 @@ class ConnectScreen extends Screen {
         if (this.phase == 2) { this.codeKey(k); return }
         const list = this.sorted()
         this.sel = listKey(k, this.sel, list.length)
-        if (k == K_B) { ui.back(); ui.go(this.back) }
+        if (k == K_B) ui.toStart()
         else if (k == K_A && list.length > 0) {
             ui.select()
             this.ask(list[Math.min(this.sel, list.length - 1)])
@@ -475,13 +481,14 @@ class SendScreen extends Screen {
             }
         })
     }
+    homeOk(): boolean { return this.phase != 0 }
     update() {
         if (this.phase == 1 && control.millis() - this.t0 > 900) ui.go(new RunScreen(this.ed))
     }
     key(k: number) {
         if (this.phase != 2) return
         if (k == K_A) { ui.select(); this.start() }
-        else if (k == K_B) { ui.back(); ui.go(this.ed) }
+        else if (k == K_B) ui.toStart()
         else if (k == K_DOWN) { ui.select(); ui.go(new ConnectScreen(this.ed, new SendScreen(this.ed))) }
     }
     draw(t: Image) {
@@ -542,10 +549,9 @@ class RunScreen extends Screen {
         } else { this.holdA = 0; this.stopSent = false }
         if (controller.B.isPressed()) {
             if (!this.holdB) this.holdB = now
-            if (now - this.holdB > 800) {
+            if (now - this.holdB > ui.HOLD_MS) {
                 this.holdB = 0
-                ui.back()
-                ui.go(this.back)
+                ui.toStart()
             }
         } else this.holdB = 0
     }
@@ -604,7 +610,7 @@ class RunScreen extends Screen {
             t.print("(ARCADE:BIT button tiles)", 4, 96, ui.C_DARKBLUE, image.font8)
         }
         if (this.holdA) t.fillRect(0, screen.height - 13, Math.min(160, Math.idiv((control.millis() - this.holdA) * 160, 1000)), 2, 2)
-        ui.footer(t, "hold A: stop  hold B: back")
+        ui.footer(t, "hold A: stop  hold B: exit")
     }
 }
 
@@ -663,10 +669,9 @@ class DriveScreen extends Screen {
         // B: short press = lights, hold = leave
         if (controller.B.isPressed()) {
             if (!this.bDown) this.bDown = now
-            if (now - this.bDown > 800) {
+            if (now - this.bDown > ui.HOLD_MS) {
                 this.bDown = 0
-                ui.back()
-                ui.go(this.back)
+                ui.toStart()
                 return
             }
         } else if (this.bDown) {
@@ -704,7 +709,7 @@ class DriveScreen extends Screen {
         else if (robots.hasGrip(models.current)) aLabel = this.grip ? "A: open" : "A: grab"
         t.print(aLabel, 96, 50, ui.C_INK, image.font8)
         if (on) t.print(link.stDist >= 255 ? "dist: far" : "dist: " + link.stDist + "cm", 96, 66, ui.C_DARKBLUE, image.font8)
-        ui.footer(t, "B: lights   hold B: back")
+        ui.footer(t, "B: lights   hold B: exit")
     }
 }
 
@@ -787,7 +792,7 @@ class SaveScreen extends Screen {
             return
         }
         this.sel = listKey(k, this.sel, store.SLOTS)
-        if (k == K_B) { ui.back(); ui.go(this.back) }
+        if (k == K_B) ui.toStart()
         else if (k == K_A) {
             if (this.counts[this.sel] == 0) { ui.error(); return }
             ui.select()
@@ -836,16 +841,16 @@ const HELP_TOPICS = [
 ]
 // "|" starts a new paragraph
 const HELP_TEXT = [
-    "ROBOT:CODE lets you program Cytron micro:bit robots with picture tiles, no laptop needed.|Your teacher flashes RobotCode-ROBOT.hex onto the robot's micro:bit once. It works in ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro and MOTION:BIT robots.|Then: 1. choose your robot type, 2. pair your robot, 3. write rules, 4. press GO.",
+    "ROBOT:CODE lets you program Cytron micro:bit robots with picture tiles, no laptop needed.|Your teacher flashes RobotCode-ROBOT.hex onto the robot's micro:bit once. It works in ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro and MOTION:BIT robots.|Then: 1. choose your robot type, 2. pair your robot, 3. write rules, 4. press GO.|Press B on any screen to go back to the title screen.",
     "Home > Type. Pick the robot you have: ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro or MOTION:BIT (any robot you build on a MOTION:BIT).|The tile picker then only shows tiles your robot can do. Tiles with a red cross are skipped.|When you pair a robot, the type changes by itself if it does not fit the robot's board.",
     "Home > Pair. Switch your robot on. It scrolls its name, for example zuvov.|Wait for the list, then pick your robot's name with A. The closest robot is on top.|The robot beeps and shows a passcode on its lights, one number at a time. Type the 4 numbers: up/down changes a number, A goes to the next. Your robot flashes and beeps.|The ARCADE:BIT remembers it. Press B on the robot to see its name again.",
-    "Home > Code my robot > a program. RIGHT on a program gives it a name.|Each row is a rule: WHEN something happens (purple tiles), DO something (blue tiles).|D-pad moves. A on an empty square adds a tile. A on a tile changes it, or removes it with the bin. The number at the left opens: insert, delete, move, copy.|B goes to the top bar, B again goes home. Your work saves itself.",
+    "Home > Code my robot > a program. RIGHT on a program gives it a name.|Each row is a rule: WHEN something happens (purple tiles), DO something (blue tiles).|D-pad moves. A on an empty square adds a tile. A on a tile changes it, or removes it with the bin. The number at the left opens: insert, delete, move, copy.|B saves your work and goes back to the title screen. In a tile list or menu, B closes it first.",
     "page starts: once when the page begins.|robot button A/B, logo, shake, loud sound: the robot's micro:bit.|obstacle: distance sensor, add 10/20/30cm or clear.|line: line sensor, add left/middle/right/lost/all.|light: dark or bright. timer: every 1/4s, 1s, 5s.|ARCADE:BIT button: from the Run screen. radio number: from another robot.|Empty WHEN = always.",
     "move: forward, backward, spin, curve. Add speed 1-5 and time (times add up).|stop motors. headlights (ZOOM:BIT). RGB lights: 1 or 2 colours.|claw (BEETLE:BIT) or shooter (STRIKER:BIT): open or close.|show picture: draw on the 5x5 LEDs. play sound: up to 3.|servo: S1-S4 (S1-S8 on MOTION:BIT) and an angle.|send radio number, switch page.",
     "A program has 5 pages. Page 1 runs first. The switch page tile jumps to another page.|The robot checks every rule 50 times a second, top to bottom.|Sensors like obstacle and line fire while true. Buttons, timers and page starts fire once.|If two rules move the motors, the lower rule wins. A move with a time finishes first.",
-    "Home > Mode. Basic: tiles with set numbers, like speed 1-5, 1 second, 90 degrees.|Advanced adds 3 tiles where you type your own number: motor power 0-100%, a time from 0.1 to 25 seconds, and a servo angle 0-180.|Pick the 123 tile, then up/down changes the number by 1, left/right by 10. A: OK.",
-    "Press GO in the top bar. The program goes to your paired robot by radio and starts.|The Run screen shows the robot's sensors. The ARCADE:BIT buttons go to your ARCADE:BIT button rules.|Hold A to stop the robot. Hold B to go back. The stop button in the top bar stops it too.",
-    "Home > Drive. Steer with the D-pad.|B: lights on/off (headlights or white RGB).|A: horn. BEETLE:BIT: grab / let go. STRIKER:BIT: shoot / open.|Hold B to go back.",
+    "Home > Mode. Basic: tiles with set numbers, like speed 1-5, 1 second, 90 degrees. rero:micro runs speeds 1-5 slower, as it is small and quick.|Advanced adds 3 tiles where you type your own number: motor power 0-100%, a time from 0.1 to 25 seconds, and a servo angle 0-180.|Pick the 123 tile, then up/down changes the number by 1, left/right by 10. A: OK.",
+    "Press GO in the top bar. The program goes to your paired robot by radio and starts.|The Run screen shows the robot's sensors. The ARCADE:BIT buttons go to your ARCADE:BIT button rules.|Hold A to stop the robot. Hold B to go back to the title screen. The stop button in the top bar stops it too.",
+    "Home > Drive. Steer with the D-pad.|B: lights on/off (headlights or white RGB).|A: horn. BEETLE:BIT: grab / let go. STRIKER:BIT: shoot / open.|Hold B to go back to the title screen.",
     "You have 3 programs. Home > Code my robot picks one. Press RIGHT there to rename it.|Home > Samples shows ready-made programs for your robot type. Pick one, then choose which program to replace.|Programs are saved in the ARCADE:BIT, even when it is off.",
     "Home > Save to laptop. Pick a program.|Connect the ARCADE:BIT's micro:bit to the laptop with a USB cable. On the laptop open RobotCode-Save.html in Chrome or Edge and click Connect.|A .hex file goes to the laptop's Downloads folder. Drag it onto any robot's MICROBIT drive: the robot gets the runtime and your program.",
     "R on the robot: no program yet. Arrow: a program is ready.|A: run the program. A+B: stop. B: show the robot's name.|The robot keeps its last program when switched off.",
@@ -890,7 +895,7 @@ class HelpScreen extends Screen {
             if (this.sel < this.top) this.top = this.sel
             if (this.sel >= this.top + vis) this.top = this.sel - vis + 1
             if (k == K_A) { ui.select(); this.open(this.sel) }
-            else if (k == K_B) { ui.back(); ui.go(this.back) }
+            else if (k == K_B) ui.toStart()
             return
         }
         if (k == K_LEFT || k == K_UP) { if (this.page > 0) { this.page--; ui.click() } }
