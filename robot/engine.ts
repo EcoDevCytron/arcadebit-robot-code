@@ -57,6 +57,10 @@ namespace engine {
     let ledShown = -1
 
     const SPEEDS = [0, 70, 110, 150, 200, 255]
+    // rero:micro: small, light and quick on its feet, so speed tiles 1-5 drive it at
+    // about half the power of the bigger robots (speed 3: 31 % instead of 59 %).
+    // Speed 1 stays at 20 % so the motors still start. "my power" is not changed.
+    const SPEEDS_RERO = [0, 50, 65, 80, 100, 125]
     const COLORS = [0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x0000ff, 0xa000ff, 0xffffff, 0x000000]
 
     // ---------------- loading ----------------
@@ -316,7 +320,7 @@ namespace engine {
         if (act >= tid.A_FORWARD && act <= tid.A_CURVE_RIGHT) {
             const sp = firstInRange(m, tid.M_SPEED_1, tid.M_SPEED_5)
             const pct = numberOf(m, tid.M_POWER)
-            const p = pct >= 0 ? Math.idiv(Math.min(100, pct) * 255, 100) : SPEEDS[sp ? sp - tid.M_SPEED_1 + 1 : 3]
+            const p = pct >= 0 ? Math.idiv(Math.min(100, pct) * 255, 100) : (model == robots.REROMICRO ? SPEEDS_RERO : SPEEDS)[sp ? sp - tid.M_SPEED_1 + 1 : 3]
             const slow = Math.idiv(p * 35, 100)
             let l = p, rr = p
             if (act == tid.A_BACKWARD) { l = -p; rr = -p }

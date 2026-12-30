@@ -82,8 +82,8 @@ load("robot/engine.ts")
 vm.runInContext("this.Program = Program; this.ERule = ERule; this.Rule = Rule", sandbox)
 const { tid, tiles, samples, engine, Program, ERule, models, robots } = sandbox
 
-let fails = 0
-function check(cond, msg) { if (!cond) { fails++; console.log("FAIL: " + msg) } }
+let fails = 0, checks = 0
+function check(cond, msg) { checks++; if (!cond) { fails++; console.log("FAIL: " + msg) } }
 
 // ---------- 1. samples: editor -> robot, for every robot type ----------
 for (let model = 0; model < robots.COUNT; model++) {
@@ -255,6 +255,29 @@ const hw = sandbox.hw
     engine.stop()
 }
 {
+    // rero:micro: speed tiles drive at about half power; "my power" is not changed
+    models.current = robots.REROMICRO
+    engine.load(samples.make(0).serialize(true)); hw.distance = 255
+    engine.start(); runTicks(2)
+    check(hw.l == 80 && hw.r == 80, "rero:micro dodger: speed 3 -> 80: " + hw.l + "," + hw.r)
+    engine.stop(); parallel.length = 0
+    const sp = n => { const p = new Program(); p.pages[0].push(new ERule([], [tid.A_FORWARD, tid.M_SPEED_1 + n - 1], 0)); return p }
+    const want = [50, 65, 80, 100, 125]
+    for (let n = 1; n <= 5; n++) {
+        engine.load(sp(n).serialize(true)); engine.start(); runTicks(1)
+        check(hw.l == want[n - 1] && hw.r == want[n - 1], "rero:micro speed " + n + " -> " + want[n - 1] + ": " + hw.l)
+        engine.stop(); parallel.length = 0
+    }
+    const pw = new Program(); pw.pages[0].push(new ERule([], [tid.A_FORWARD, tid.withValue(tid.M_POWER, 100)], 0))
+    engine.load(pw.serialize(true)); engine.start(); runTicks(1)
+    check(hw.l == 255, "rero:micro my power 100% is still full power: " + hw.l)
+    engine.stop(); parallel.length = 0
+    models.current = robots.ZOOMBIT
+    engine.load(sp(5).serialize(true)); engine.start(); runTicks(1)
+    check(hw.l == 255, "other robots keep speed 5 = 255: " + hw.l)
+    engine.stop(); parallel.length = 0
+}
+{
     // line follower
     engine.load(samples.make(1).serialize(true)); engine.start()
     hw.line = 3; runTicks(2)
@@ -389,5 +412,6 @@ const hw = sandbox.hw
     check(store.name(2) == "Dance party" && store.name(1) == "Program 2", "names are per program")
 }
 
+console.log(checks + " checks, " + (checks - fails) + " passed, " + fails + " failed")
 console.log(fails == 0 ? "ALL TESTS PASSED" : fails + " FAILURE(S)")
 process.exit(fails ? 1 : 0)

@@ -46,6 +46,12 @@ When a robot is switched on, it scrolls its **name** slowly on its LEDs (5 lette
 
 The ARCADE:BIT opens on a start page with the Cytron Education logo. Press **A** to reach the home screen.
 
+**Press B on any screen to go back to this start page.** It then stays there until you press **A**
+(at power-on it still moves on to the home screen by itself after 6 seconds). The program being edited is saved
+first, and a drawing open in the LED grid is kept. If a tile list, menu or number box is open, B closes it first.
+B does nothing while a program or a passcode is going over the radio. On the Run and Drive screens B is used
+for the robot, so there you **hold B for 1 second** to go back to the start page.
+
 1. **Type: …** on the home screen: choose your robot type (ZOOM:BIT, BEETLE:BIT, STRIKER:BIT, rero:micro or
    MOTION:BIT). The tile picker then shows only the tiles that robot can do.
 2. **Pair: …**: pick your robot from the list.
@@ -71,9 +77,12 @@ The ARCADE:BIT opens on a start page with the Cytron Education logo. Press **A**
 4. **GO** sends the program and opens the **Run** screen.
    * It shows the robot's distance and line sensor readings live.
    * The ARCADE:BIT buttons are passed to the program (*ARCADE:BIT button* tiles).
-   * Hold **A** to stop the robot, hold **B** to go back.
+   * Hold **A** to stop the robot, hold **B** to go back to the program.
 5. **Mode: Basic / Advanced** (press **A** to switch):
    * **Basic**: tiles with set numbers only: speed 1–5, ¼ s / 1 s / 5 s, 0°/45°/90°/135°/180°.
+   * Speed 1–5 is motor power 27 / 43 / 59 / 78 / 100 %. The **rero:micro** is small and quick, so it runs
+     speed 1–5 at 20 / 25 / 31 / 39 / 49 %, about half (speed 3 was 59 %). *My power* (Advanced) is not
+     changed, so 100 % is still full power on every robot.
    * **Advanced** adds three **123** tiles where students type their own number: **motor power 0–100 %**, a **time
      from 0.1 to 25 s**, and a **servo angle 0–180°**. Pick the tile, then up/down changes the number by 1 (time:
      0.1 s), left/right by 10 (time: 1 s), and **A** confirms. The tile then shows its number. To change it, press
@@ -82,7 +91,7 @@ The ARCADE:BIT opens on a start page with the Cytron Education logo. Press **A**
 6. **Drive (remote)**: drive the robot live with the D-pad.
    * **B** switches the lights: headlights on ZOOM:BIT, white RGB LEDs on the others.
    * **A** is the horn. On BEETLE:BIT it grabs and lets go; on STRIKER:BIT it shoots and opens.
-   * Hold **B** to go back.
+   * Hold **B** to go home.
 7. **Samples** shows only the samples that suit the chosen robot (see the table below).
 8. **Save to laptop** makes a robot `.hex` file of a program on the laptop (see below).
 9. **Help** is a list of 14 topics. Students pick one with **A** and turn pages with **< >**. Topics include
@@ -149,7 +158,7 @@ How it works:
 
 | Action | Modifiers | Robots |
 |---|---|---|
-| forward, backward, spin left/right, curve left/right | speed 1–5 (default 3) or Advanced *my power* 0–100 %; time ¼ s / 1 s / 5 s plus Advanced *my time* 0.1–25 s (all add up; no time = keep going) | all |
+| forward, backward, spin left/right, curve left/right | speed 1–5 (default 3; about half power on rero:micro) or Advanced *my power* 0–100 %; time ¼ s / 1 s / 5 s plus Advanced *my time* 0.1–25 s (all add up; no time = keep going) | all |
 | stop motors | | all |
 | headlights | on / off / toggle, left / right side (default both) | ZOOM:BIT |
 | RGB lights | 1 colour = all LEDs, 2 colours = left + right | all |
@@ -293,6 +302,7 @@ node tests/test_logic.js . $TS   # grammar, storage, samples for every robot typ
 node tests/test_radio.js . $TS   # passcode pairing, upload over a lossy radio, wrong-robot refusal, built-in program
 node tests/test_hw.js    . $TS   # exact I2C bytes / pin values for each board
 node tests/test_save.js  .       # writing a program into the real robot hex
+node tests/test_keys.js  . $TS   # B = back to the start page, work saved, busy screens are not left
 ```
 
 ## Limits and notes
